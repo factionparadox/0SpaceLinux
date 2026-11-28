@@ -86,10 +86,12 @@ jobs:
       - name: Check a ship can download from the cache
         if: github.ref == 'refs/heads/main'
         run: |
-          # A fresh store, fetching the carousel through Nix exactly as a
-          # ship would. Fails the run if the cache can't be used.
+          # A fresh store, set up like a ship (cache.nixos.org, then ours),
+          # fetching the carousel with building forbidden: it must come
+          # from the caches. Fails the run if our cache can't be used.
           path=$(nix eval --raw .#zerospace-ring.outPath)
-          nix copy --option narinfo-cache-negative-ttl 0 --no-check-sigs \
-            --from 'https://github.com/factionparadox/0SpaceLinux/releases/download/cache?trusted=1' \
-            --to "$RUNNER_TEMP/fresh-store" "$path" 2>&1 | tail -n 20
+          nix build --no-link --store "$RUNNER_TEMP/fresh-store" --max-jobs 0 \
+            --option narinfo-cache-negative-ttl 0 \
+            --option substituters 'https://cache.nixos.org https://github.com/factionparadox/0SpaceLinux/releases/download/cache?trusted=1' \
+            "$path" 2>&1 | tail -n 20
           ls -l "$RUNNER_TEMP/fresh-store$path/lib/wayfire/"
