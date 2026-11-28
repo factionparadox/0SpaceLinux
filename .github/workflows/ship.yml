@@ -82,3 +82,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-cache --unfree "$(nix build --no-link --print-out-paths .#unfree-names)" ./ship
+
+      - name: Check a ship can download from the cache
+        if: github.ref == 'refs/heads/main'
+        run: |
+          # A fresh store, fetching the carousel through Nix exactly as a
+          # ship would. Fails the run if the cache can't be used.
+          path=$(nix eval --raw .#zerospace-ring.outPath)
+          nix copy --option narinfo-cache-negative-ttl 0 --no-check-sigs \
+            --from 'https://github.com/factionparadox/0SpaceLinux/releases/download/cache?trusted=1' \
+            --to "$RUNNER_TEMP/fresh-store" "$path" 2>&1 | tail -n 20
+          ls -l "$RUNNER_TEMP/fresh-store$path/lib/wayfire/"
