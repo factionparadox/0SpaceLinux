@@ -25,5 +25,8 @@ tar -C "$src" --exclude=./.git --exclude=./hosts --exclude=./result \
 prince chmod -R u+w "$flake"   # copies from the Nix store arrive read-only
 
 say "Morphing."
-prince nixos-rebuild switch --flake "$flake#$host"
+# The ship's own cache is named here too, so the first update after it was
+# added already downloads the liberated systemd rather than compiling it.
+cache="https://github.com/factionparadox/0SpaceLinux/releases/download/cache?trusted=1&priority=45"
+prince nixos-rebuild switch --flake "$flake#$host" --option extra-substituters "$cache"
 say "Morph complete."

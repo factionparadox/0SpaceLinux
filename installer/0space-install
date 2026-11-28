@@ -162,7 +162,8 @@ EOF
 
 # --- install ---------------------------------------------------------------------------
 say "Assembling the Dome. This takes a few minutes."
-nixos-install --flake "/mnt/etc/0space#$host" --no-root-passwd --no-channel-copy
+nixos-install --flake "/mnt/etc/0space#$host" --no-root-passwd --no-channel-copy \
+  --option extra-substituters "https://github.com/factionparadox/0SpaceLinux/releases/download/cache?trusted=1&priority=45"
 printf '%s:%s\n' "$user" "$pass1" | nixos-enter --root /mnt -c chpasswd
 
 gum style "${STYLE[@]}" --foreground 3 \
