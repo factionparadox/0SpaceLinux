@@ -36,8 +36,24 @@ def path_infos(roots):
     return {p: (i or {}) for p, i in out.items()}
 
 
-def substitutable(derivers):
-    """Map deriver -> False if its derivation forbids substitution."""
+def attrs_of(info):
+    """A derivation's attributes, whether passed as env or as structured attrs."""
+    env = info.get("env", {})
+    attrs = dict(env)
+    if "__json" in env:
+        attrs.update(json.loads(env["__json"]))
+    attrs.update(info.get("structuredAttrs") or {})
+    return attrs
+
+
+def worth_caching(derivers):
+    """Map deriver -> True if it compiles something worth downloading.
+
+    That's a derivation built from source (src/srcs) that Nix may
+    substitute. Generated files, the systemd swap's rewrites and host-only
+    pieces (the initrd, the system itself) have no source; a ship makes
+    those itself in seconds, and its own would differ anyway.
+    """
     result = {}
     present = [d for d in derivers if d and Path(d).exists()]
     for i in range(0, len(present), 200):
@@ -45,9 +61,11 @@ def substitutable(derivers):
         shown = json.loads(run("nix", "derivation", "show", *chunk))
         shown = shown.get("derivations", shown)
         for drv, info in shown.items():
-            env = info.get("env", {})
+            attrs = attrs_of(info)
             key = drv if drv.startswith("/nix/store/") else "/nix/store/" + drv
-            result[key] = env.get("allowSubstitutes", "1") != ""
+            substitutes = attrs.get("allowSubstitutes", True) not in ("", False, "0")
+            built = any(k in attrs for k in ("src", "srcs"))
+            result[key] = substitutes and built
     return result
 
 
@@ -55,8 +73,8 @@ def main(roots):
     infos = path_infos(roots)
     own = [p for p, i in infos.items() if not any(s.startswith(UPSTREAM_KEY) for s in i.get("signatures", []))]
     derivers = {p: infos[p].get("deriver") for p in own}
-    allowed = substitutable(set(derivers.values()))
-    wanted = sorted(p for p in own if allowed.get(derivers[p], True))
+    allowed = worth_caching(set(derivers.values()))
+    wanted = sorted(p for p in own if allowed.get(derivers[p], False))
     size = sum(infos[p].get("narSize", 0) for p in wanted)
     print(f"{len(infos)} paths in all; {len(own)} not on cache.nixos.org; "
           f"{len(wanted)} to publish ({size / 1e6:.0f} MB unpacked)")
@@ -67,14 +85,19 @@ def main(roots):
     cache = tmp / "cache"
     run("nix", "copy", "--to", f"file://{cache}?compression=zstd", *wanted)
 
-    # Flatten: release assets can't live in folders, so the NARs sit beside
-    # the narinfos and each narinfo points straight at its file.
-    for nar in (cache / "nar").iterdir():
-        shutil.move(str(nar), cache / nar.name)
-    (cache / "nar").rmdir()
-    for info in cache.glob("*.narinfo"):
-        text = info.read_text().replace("URL: nar/", "URL: ")
-        info.write_text(text)
+    # nix copy brings the whole closure; keep only what we chose (the rest
+    # is on cache.nixos.org). Flatten as we go: release assets can't live in
+    # folders, so each NAR sits beside its narinfo, which points straight at it.
+    keep = {Path(p).name.split("-", 1)[0] for p in wanted}
+    for info in list(cache.glob("*.narinfo")):
+        text = info.read_text()
+        nar = next(l.split(": ", 1)[1] for l in text.splitlines() if l.startswith("URL: "))
+        if info.stem in keep:
+            shutil.move(str(cache / nar), cache / Path(nar).name)
+            info.write_text(text.replace("URL: nar/", "URL: "))
+        else:
+            info.unlink()
+    shutil.rmtree(cache / "nar")
     (cache / "nix-cache-info").write_text("StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 45\n")
     for extra in ("log", "realisations"):
         shutil.rmtree(cache / extra, ignore_errors=True)
