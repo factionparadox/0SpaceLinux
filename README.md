@@ -9,11 +9,12 @@ An Andalite war-cruiser for a desktop, built on NixOS.
   size; the others recede round the ring in perspective, smaller, higher and
   dimmer with distance, and squashed side-on round the sides. Spinning brings
   the next one round to the front. No title bars, no window chrome.
-- **The Dome**: the view from inside a Dome ship, as the background: the
-  dome's ribs overhead against a starry nebula, a banded gas giant and its
-  moon, lit rim lights along the horizon, misty hills and a lake, and
-  blue, violet and teal Andalite trees at the sides, leaving the middle
-  calm for the carousel (`art/dome.png`, painted by `tools/render-dome.py`).
+- **The Dome**: the inside of an Andalite Dome ship at night, as the
+  background: the meadow the Andalites carry across space, with hills
+  fading into haze, a still lake holding the light, tall tiered trees in
+  silhouette and grass underfoot, under the dome's glass ribs with deep
+  space beyond. All slightly out of focus, with the middle kept calm for
+  the carousel (`art/dome.png`, painted by `tools/render-dome.py`).
   Running `python3 tools/render-dome.py out.png W H` paints it at any size.
 - **The ring floor**: the carousel's ring in perspective under the windows,
   marked in the script, with every window named and the front one bracketed.

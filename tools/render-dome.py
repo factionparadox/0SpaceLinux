@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Render the 0-Space background: inside a Dome ship, at night.
+"""Render the 0-Space background: inside an Andalite Dome ship, at night.
 
-Overhead, the dome: a vast shell of glass, its ribs converging above you in
-true perspective, catching glints of light. Through it, deep space: a dust-
-laned nebula, layered stars, a banded gas giant and its moon. Below, the
-parkland the dome carries: hills fading into mist, a stream holding the sky,
-blue-green grass with drifting motes of light, and tall tiered trees at the
-edges. The centre is kept calm for the carousel; the corners for the pills.
+Under the dome, the meadow the Andalites carry with them across space:
+rolling hills fading into haze, a stream holding the light, tall tiered
+trees in silhouette and grass underfoot. Overhead and round the sides, the
+dome's glass ribs in true perspective, with deep space beyond in Andalite
+blues, violet and teal. All of it a little out of focus, as if the eye is on
+the windows in front. The middle stays dark and calm for the carousel; the
+corners for the pills.
 
-Rendered offline so it can have real glow, haze and grain.
+Everything is soft on purpose, to sit with the frosted glass and glow of the
+shell instead of against it. Rendered offline at full size, with dithering so
+the gradients never band.
 
     python3 tools/render-dome.py [out.png] [width] [height]
 """
@@ -18,58 +21,22 @@ import sys
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter, zoom, map_coordinates
+from scipy.ndimage import gaussian_filter
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "art/dome.png"
 W = int(sys.argv[2]) if len(sys.argv) > 2 else 2880
 H = int(sys.argv[3]) if len(sys.argv) > 3 else 1920
-S = H / 1920                      # scale for sizes given at full resolution
+S = H / 1920                      # sizes below are given at 1920 high
 rng = np.random.default_rng(1996)
 
 yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
 u, v = xx / W, yy / H
-HZ = 0.62                         # horizon, as a fraction of height
+HZ = 0.62                         # horizon (the ring floor), as a fraction of height
 
 
-# --- helpers -------------------------------------------------------------------------
 def hexc(h):
     h = h.lstrip("#")
     return np.array([int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)], np.float32)
-
-
-def fbm(octaves=6, base=4, persistence=0.55, seed=0, warp=None):
-    """Fractal value noise in [0, 1], from smoothly upscaled random grids."""
-    r = np.random.default_rng(seed)
-    out = np.zeros((H, W), np.float32)
-    amp, total = 1.0, 0.0
-    for o in range(octaves):
-        n = base * 2 ** o
-        gh, gw = max(2, int(n * H / W) + 3), n + 3
-        g = r.random((gh, gw)).astype(np.float32)
-        if warp is None:
-            up = zoom(g, (H / (gh - 1), W / (gw - 1)), order=3)[:H, :W]
-        else:
-            wy, wx = warp
-            up = map_coordinates(g, [(v + wy) * (gh - 2), (u + wx) * (gw - 2)], order=3, mode="mirror")
-        out += amp * up
-        total += amp
-        amp *= persistence
-    out /= total
-    return (out - out.min()) / (out.max() - out.min() + 1e-6)
-
-
-def mix(a, b, t):
-    t = np.clip(t, 0, 1)
-    if np.ndim(t) == 2:
-        t = t[..., None]
-    return a * (1 - t) + b * t
-
-
-def blur(img, s):
-    s = max(0.5, s * S)
-    if img.ndim == 2:
-        return gaussian_filter(img, s)
-    return np.stack([gaussian_filter(img[..., c], s) for c in range(3)], -1)
 
 
 def smoothstep(e0, e1, x):
@@ -77,354 +44,267 @@ def smoothstep(e0, e1, x):
     return t * t * (3 - 2 * t)
 
 
-def add(img, colour, amount):
-    """Additive light."""
-    return img + amount[..., None] * colour
+def field(cx, cy, rx, ry):
+    """A broad soft gaussian field, centred in fractions of the screen."""
+    return np.exp(-(((u - cx) / rx) ** 2 + ((v - cy) / ry) ** 2))
 
 
-def over(img, colour, alpha):
-    """Paint colour (H,W,3 or 3) over img with alpha (H,W)."""
-    return mix(img, colour, alpha)
+def screen(img, colour, amount):
+    """Light added the way light adds: never past white."""
+    c = colour[None, None, :] * amount[..., None]
+    return 1 - (1 - img) * (1 - c)
 
 
-def splat(points, radius, height_width=None):
-    """Sum of small gaussians at sub-pixel points: [(x, y, brightness, r)]."""
-    out = np.zeros((H, W), np.float32)
-    for x, y, b, r in points:
-        rr = max(0.6, r)
-        x0, x1 = int(max(0, x - 4 * rr)), int(min(W, x + 4 * rr + 1))
-        y0, y1 = int(max(0, y - 4 * rr)), int(min(H, y + 4 * rr + 1))
-        if x0 >= x1 or y0 >= y1:
-            continue
-        gx = np.arange(x0, x1, dtype=np.float32) - x
-        gy = np.arange(y0, y1, dtype=np.float32) - y
-        out[y0:y1, x0:x1] += b * np.exp(-(gy[:, None] ** 2 + gx[None, :] ** 2) / (2 * rr * rr))
-    return out
+FUR = hexc("#6aa2d8")      # Andalite fur blue, the shell's accent
+TEAL = hexc("#2a9d9a")
+VIOLET = hexc("#5a3fa8")
+ICE = hexc("#cfe8ff")
 
+# --- the sky: deep at the top, lifting towards the horizon, dark below -------------
+top, mid, hz, low = hexc("#02040b"), hexc("#06102a"), hexc("#103456"), hexc("#030812")
+img = np.empty((H, W, 3), np.float32)
+a = smoothstep(0.0, HZ, v)[..., None]
+img[:] = top * (1 - a) + mid * a
+img += (hz - mid) * np.exp(-((v - HZ) / 0.07) ** 2)[..., None]
+below = smoothstep(HZ, 1.0, v)[..., None]
+img = img * (1 - below) + low * below
 
-# --- sky -----------------------------------------------------------------------------
-sky_top, sky_mid, sky_low = hexc("#02040e"), hexc("#081633"), hexc("#1a2d63")
-t = np.clip(v / HZ, 0, 1)
-img = mix(mix(sky_top, sky_mid, smoothstep(0.0, 0.55, t)), sky_low, smoothstep(0.55, 1.0, t))
+# --- broad colour, like light through thick glass -----------------------------------
+img = screen(img, VIOLET, 0.48 * field(0.86, 0.14, 0.40, 0.32))
+img = screen(img, TEAL, 0.30 * field(0.08, 0.70, 0.34, 0.28))
+img = screen(img, FUR, 0.20 * field(0.50, 0.30, 0.55, 0.22))
+img = screen(img, FUR, 0.10 * field(0.18, 0.18, 0.25, 0.20))
+# Keep the middle, behind the front window, quiet.
+calm = field(0.5, HZ - 0.03, 0.26, 0.24)
+img *= (1 - 0.28 * calm)[..., None]
 
-# Nebula: a warped band from upper left across to the right, with dark dust lanes.
-warp = (0.08 * (fbm(4, 3, 0.5, 11) - 0.5), 0.08 * (fbm(4, 3, 0.5, 12) - 0.5))
-band_axis = (v - (0.10 + 0.32 * u)) / 0.17            # distance across the band
-band = np.exp(-band_axis ** 2) * smoothstep(HZ, HZ - 0.25, v)
-cloud = fbm(7, 3, 0.58, 13, warp)
-fine = fbm(6, 8, 0.6, 14, warp)
-dust = smoothstep(0.52, 0.78, fbm(6, 5, 0.6, 15, warp))
-glow = band * smoothstep(0.30, 0.85, cloud) * (0.55 + 0.45 * fine) * (1 - 0.85 * dust)
-hue = fbm(3, 2, 0.5, 16)
-neb_col = mix(hexc("#2a6fd6"), hexc("#8a3fae"), smoothstep(0.35, 0.7, hue))
-img = add(img, neb_col, 0.55 * glow)
-img = add(img, hexc("#9fd4ff"), 0.22 * glow ** 2.2)                    # bright cores
-img = img * (1 - 0.35 * (band * dust)[..., None])                       # dust lanes darken
+# --- stars: sparse, small, mostly overhead, fewer where the windows stand ------------
+stars = np.zeros((H, W), np.float32)
+n = int(2600 * (W * H) / (2880 * 1920))
+sx = rng.uniform(0, W, n)
+sy = H * HZ * rng.uniform(0, 1, n) ** 1.6
+keep = rng.uniform(0, 1, n) > 0.75 * field(0.5, HZ - 0.03, 0.26, 0.24)[sy.astype(int), sx.astype(int)]
+sx, sy = sx[keep], sy[keep]
+mag = rng.uniform(0, 1, len(sx)) ** 3
+np.add.at(stars, (sy.astype(int), sx.astype(int)), 0.25 + 0.75 * mag)
+stars = gaussian_filter(stars, 0.7 * S) * 3.0
+stars *= (1 - smoothstep(HZ - 0.12, HZ, v))
+img = screen(img, ICE, np.clip(stars, 0, 1))
 
-# Stars: many faint, some soft and coloured, a few bright with a short cross.
-stars = []
-n_star = int(9000 * (W * H) / (2880 * 1920))
-sx, sy = rng.random(n_star) * W, rng.random(n_star) * H * HZ * 1.02
-dens = np.exp(-(((sy / H) - (0.10 + 0.32 * sx / W)) / 0.2) ** 2)      # more along the band
-keep = rng.random(n_star) < 0.35 + 0.65 * dens
-for x, y in zip(sx[keep], sy[keep]):
-    b = rng.random() ** 3.0
-    stars.append((x, y, 0.25 + 1.4 * b, (0.55 + 0.9 * b) * S))
-starfield = splat(stars, 1)
-tint = mix(hexc("#ffd9b0"), hexc("#bfe0ff"), fbm(3, 6, 0.5, 21))
-horizon_fade = smoothstep(HZ, HZ - 0.06, v)
-img = img + (starfield * horizon_fade)[..., None] * tint
-bright = [(rng.random() * W, rng.random() * H * HZ * 0.9) for _ in range(int(26 * W / 2880))]
-for x, y in bright:
-    core = splat([(x, y, 2.2, 1.6 * S)], 1)
-    halo = splat([(x, y, 0.35, 7 * S)], 1)
-    L = 22 * S
-    cross = np.exp(-((yy - y) ** 2) / (0.6 * S) ** 2) * np.exp(-np.abs(xx - x) / L) \
-        + np.exp(-((xx - x) ** 2) / (0.6 * S) ** 2) * np.exp(-np.abs(yy - y) / L)
-    img = img + ((core + halo + 0.35 * cross) * horizon_fade)[..., None] * hexc("#dcefff")
-
-# --- the gas giant and its moon -----------------------------------------------------------
-gx, gy, gr = 0.815 * W, 0.155 * H, 0.125 * H
-dx, dy = (xx - gx) / gr, (yy - gy) / gr
-d = np.sqrt(dx ** 2 + dy ** 2)
-disc = smoothstep(1.0, 0.993, d)
-z = np.sqrt(np.clip(1 - d ** 2, 0, 1))
-lat = (dy + 0.16 * dx) / np.maximum(z, 0.25) ** 0.15                     # bands follow the sphere
-turb = fbm(5, 12, 0.55, 31)
-bands = 0.5 + 0.5 * np.sin(lat * 13 + 4.0 * turb + 1.5 * fbm(4, 30, 0.5, 32))
-planet = mix(hexc("#3e6684"), hexc("#9fb9c4"), 0.65 * bands)
-planet = mix(planet, hexc("#c9c9bb"), 0.35 * smoothstep(0.7, 0.95, bands) * smoothstep(0.4, 0.8, turb))
-storm = np.exp(-(((dx + 0.32) / 0.16) ** 2 + ((dy - 0.28) / 0.07) ** 2))
-planet = mix(planet, hexc("#d8c6a8"), 0.55 * storm)
-light = np.clip(-0.62 * dx - 0.55 * dy + 0.55 * z, 0, 1)
-light = smoothstep(0.0, 0.85, light)
-planet = planet * (0.03 + 0.97 * light)[..., None]
-img = over(img, planet, disc)
-rim = np.exp(-((d - 1.0) / 0.03) ** 2) * np.clip(-dx - 0.4 * dy + 0.35, 0, 1)
-img = add(img, hexc("#8fc8ff"), 0.55 * rim)
-img = add(img, hexc("#2f5f9e"), 0.18 * np.exp(-np.clip(d - 1, 0, None) / 0.22) * (1 - disc))
-
-mx, my, mr = 0.70 * W, 0.075 * H, 0.016 * H
-md = np.sqrt((xx - mx) ** 2 + (yy - my) ** 2) / mr
-mdisc = smoothstep(1.0, 0.96, md)
-mz = np.sqrt(np.clip(1 - md ** 2, 0, 1))
-mlight = np.clip(-0.7 * (xx - mx) / mr - 0.4 * (yy - my) / mr + 0.6 * mz, 0, 1)
-moon = mix(hexc("#8d96a8"), hexc("#e8ecf2"), fbm(4, 40, 0.5, 34)) * (0.05 + 0.95 * mlight)[..., None]
-img = over(img, moon, mdisc)
-img = add(img, hexc("#bcd6ff"), 0.12 * np.exp(-np.clip(md - 1, 0, None) / 0.5) * (1 - mdisc))
-
-# --- the dome: glass ribs in perspective, converging above ----------------------------------
-# A hemisphere of radius 1 round the viewer; the camera looks along +z, tilted up.
-pitch = math.radians(45)
-fov = math.radians(118)
-f = (W / 2) / math.tan(fov / 2)
-
-
-def project(px, py, pz):
-    # rotate by pitch about x (looking up), then perspective
-    cy, sy_ = math.cos(pitch), math.sin(pitch)
-    y2 = py * cy - pz * sy_
-    z2 = py * sy_ + pz * cy
-    if z2 <= 0.05:
-        return None
-    # place the optical centre so that the horizon (elevation 0) lands on HZ
-    cy0 = H * HZ - f * math.tan(pitch)
-    return W / 2 + f * px / z2, cy0 - f * y2 / z2
-
-
-def polyline(points):
-    out = []
-    for p in points:
-        q = project(*p)
-        if q is not None:
-            out.append(q)
-    return out
-
-
-def draw_lines(lines, width):
-    """Anti-aliased lines as a coverage mask (H, W), via dense gaussian dots."""
-    pts = []
-    for line in lines:
-        for (x0, y0), (x1, y1) in zip(line, line[1:]):
-            seg = math.hypot(x1 - x0, y1 - y0)
-            n = max(2, int(seg / (0.8 * width)))
-            for i in range(n):
-                k = i / n
-                x, y = x0 + (x1 - x0) * k, y0 + (y1 - y0) * k
-                if -10 < x < W + 10 and -10 < y < H * HZ + 10:
-                    pts.append((x, y, 1.0, width))
-    m = splat(pts, 1)
-    return np.clip(m / (m.max() + 1e-6) * 2.2, 0, 1)
-
-
-ribs = []
-for k in range(16):                                             # meridians
-    az = 2 * math.pi * k / 16 + 0.11
-    pts = []
-    for e in np.linspace(0.0, math.pi / 2, 90):
-        pts.append((math.cos(e) * math.sin(az), math.sin(e), math.cos(e) * math.cos(az)))
-    ribs.append(polyline(pts))
-for el in (math.radians(32), math.radians(56)):                  # rings
-    pts = []
-    for az in np.linspace(-math.pi, math.pi, 400):
-        pts.append((math.cos(el) * math.sin(az), math.sin(el), math.cos(el) * math.cos(az)))
-    ribs.append(polyline(pts))
-
-rib = draw_lines(ribs, 1.0 * S)
-rib_glow = blur(rib, 7)
-above = smoothstep(HZ + 0.005, HZ - 0.04, v) * (0.35 + 0.65 * smoothstep(HZ, 0.0, v))
-img = add(img, hexc("#9fd4ff"), (0.13 * rib + 0.10 * rib_glow) * above)
-# Glints where the starlight catches the ribs, and broad reflections on the glass.
-glint = rib * smoothstep(0.80, 0.95, fbm(3, 5, 0.5, 41)) * above
-img = add(img, hexc("#e6f4ff"), 0.5 * blur(glint, 1.5) + 0.35 * blur(glint, 9))
-sheen = np.exp(-(((u - 0.18) + 0.55 * (v - 0.12)) / 0.07) ** 2) * smoothstep(0.55, 0.0, v)
-sheen += 0.6 * np.exp(-(((u - 0.30) + 0.55 * (v - 0.05)) / 0.03) ** 2) * smoothstep(0.4, 0.0, v)
-img = add(img, hexc("#7fb6ff"), 0.07 * sheen)
-
-# The dome's rim: a ring of lights where the glass meets the far ground.
-rim_y = H * (HZ - 0.004)
-lights = [(x, rim_y, 0.35 + 0.5 * rng.random(), 0.9 * S) for x in np.arange(0, W, 52 * S) + rng.random() * 20 * S]
-rimlights = splat(lights, 1)
-img = add(img, hexc("#bfe6ff"), rimlights + 0.6 * blur(rimlights, 6))
-img = add(img, hexc("#4fb0d8"), 0.22 * np.exp(-((v - HZ) / 0.010) ** 2) + 0.10 * np.exp(-((v - HZ) / 0.05) ** 2))
-
-# --- land ------------------------------------------------------------------------------------
-def ridge(base, amp, seed, freq, rough=0.5):
-    n1 = fbm(5, freq, rough, seed)[0]
-    return H * (base - amp * (n1 - 0.5) * 2)
-
-
-def layer(top_y, col_top, col_bottom, fade_to, haze, soft=1.5):
-    """Fill below a ridge line with a vertical gradient, softly edged."""
-    mask = smoothstep(top_y[None, :] - soft * S, top_y[None, :] + soft * S, yy)
-    depth = np.clip((yy - top_y[None, :]) / (H * 0.25), 0, 1)
-    col = mix(col_top, col_bottom, depth)
-    col = mix(col, fade_to, haze)
-    return mask, col
-
-
-horizon_col = hexc("#26356e")
-far = ridge(HZ + 0.006, 0.012, 51, 6)
-far2 = ridge(HZ + 0.030, 0.022, 58, 5)
-mid = ridge(HZ + 0.085, 0.040, 52, 4)
-near = ridge(HZ + 0.175, 0.060, 53, 3)
-
-def crest(top, col, strength, reach):
-    """Light along a ridge's crest, from the horizon glow behind it."""
-    global img
-    img = add(img, col, strength * np.exp(-np.clip(yy - top[None, :], 0, None) / (reach * S))
-              * smoothstep(top[None, :] - 1.5 * S, top[None, :] + 1.5 * S, yy))
-
-def mist_over(top, strength):
-    """A band of mist lying in the valley in front of a ridge."""
-    global img
-    m = np.exp(-((yy - (top[None, :] + 6 * S)) / (26 * S)) ** 2) * (0.6 + 0.4 * fbm(4, 10, 0.5, int(strength * 1000)))
-    img = add(img, hexc("#6f8fd0"), strength * m)
-
-mottle = fbm(6, 14, 0.62, 54)
-for top, c_top, c_bot, haze, cr, mist in (
-        (far, "#3b4a8a", "#2a376e", 0.60, 0.10, 0.10),
-        (far2, "#2f4580", "#223563", 0.45, 0.08, 0.10),
-        (mid, "#1d3f68", "#142f50", 0.25, 0.07, 0.08),
-        (near, "#123447", "#040b12", 0.04, 0.06, 0.05)):
-    m, c = layer(top, hexc(c_top), hexc(c_bot), horizon_col, haze)
-    c = c * (0.86 + 0.28 * mottle)[..., None]
-    img = over(img, c, m)
-    crest(top, hexc("#7fb8f0"), cr * 0.6, 14)
-    mist_over(top, mist)
-    if top is far2:
-        # a far forest: tiny tree tops along the ridge, in the haze
-        bumps = smoothstep(0.55, 0.8, fbm(3, 90, 0.5, 70)[0])
-        treeline = top - bumps * 9 * S
-        m2 = smoothstep(treeline[None, :] - 1 * S, treeline[None, :] + 1 * S, yy) * (yy < top[None, :])
-        img = over(img, mix(hexc(c_top), horizon_col, haze * 0.6), m2 * 0.85)
-
-# the lake: a still sheet in the middle distance holding the sky
-lake_top = H * (HZ + 0.050)
-lake_bot = H * (HZ + 0.115)
-shore = fbm(4, 7, 0.55, 60)[0]
-lx0 = W * (0.22 + 0.05 * (shore[: W] - 0.5))
-lake_shape = smoothstep(0.0, 0.035, 1 - np.abs((u - 0.5) / 0.30) ** 2.2 - ((v * H - (lake_top + lake_bot) / 2) / ((lake_bot - lake_top) / 2)) ** 2 * (0.9 + 0.2 * shore[None, :]))
-lake = np.clip(lake_shape, 0, 1)
-mirror_y = np.clip(2 * lake_top - yy - 2 * S, 0, H - 1) * 0 + np.clip(lake_top - (yy - lake_top) * 2.4 - 6 * S, 0, H - 1)
-ripple = 1.6 * S * np.sin(yy / (2.2 * S) + 4 * fbm(3, 30, 0.5, 59))
-reflected = np.stack([map_coordinates(img[..., ch], [mirror_y, xx + ripple], order=1, mode="nearest") for ch in range(3)], -1)
-water = mix(hexc("#050f1d"), reflected, 0.80)
-water = add(water, hexc("#cfeeff"), 0.10 * smoothstep(0.88, 1.0, fbm(5, 80, 0.6, 55)) * lake)
-img = over(img, water, lake)
-img = add(img, hexc("#9fd4ff"), 0.06 * np.exp(-((lake_shape - 0.02) / 0.02) ** 2) * (lake_shape < 0.2))
-stream = lake
-
-# grass streaks in the foreground, darker towards the bottom
-blades = fbm(4, 140, 0.5, 56) * smoothstep(0.5, 0.9, fbm(3, 30, 0.5, 57))
-fg = smoothstep(near.mean() / H, 1.0, v)
-img = img * (1 - 0.65 * fg ** 1.1)[..., None]
-img = add(img, hexc("#2a7f8f"), 0.06 * blades * fg * (1 - stream))
-
-# motes: drifting points of light in the meadow
-motes = []
-for _ in range(int(70 * W / 2880)):
-    x = rng.random() * W
-    y = H * (HZ + 0.10 + rng.random() * 0.32)
-    if abs(x / W - 0.5) < 0.22 and rng.random() < 0.7:
+# --- bokeh: out-of-focus lights, the dome's own lamps far away ----------------------
+bok = np.zeros((H, W, 3), np.float32)
+for _ in range(34):
+    # Weighted out to the sides and up into the corners.
+    side = rng.choice([-1, 1])
+    cx = 0.5 + side * (0.18 + 0.32 * rng.uniform(0, 1) ** 0.7)
+    cy = rng.uniform(0.04, HZ + 0.06)
+    r = (18 + 120 * rng.uniform(0, 1) ** 2.2) * S
+    col = [FUR, TEAL, VIOLET, ICE][rng.choice(4, p=[0.42, 0.26, 0.20, 0.12])]
+    px, py = cx * W, cy * H
+    x0, x1 = int(max(0, px - r - 4)), int(min(W, px + r + 4))
+    y0, y1 = int(max(0, py - r - 4)), int(min(H, py + r + 4))
+    if x1 <= x0 or y1 <= y0:
         continue
-    motes.append((x, y, 0.9 + rng.random(), (1.2 + rng.random() * 1.6) * S))
-mo = splat(motes, 1)
-img = add(img, hexc("#9ff0e0"), mo + 0.8 * blur(mo, 6))
+    d = np.hypot(xx[y0:y1, x0:x1] - px, yy[y0:y1, x0:x1] - py) / r
+    disc = smoothstep(1.0, 0.92, d) * (0.55 + 0.45 * smoothstep(0.55, 0.98, d))  # brighter rim
+    amt = (0.05 + 0.13 * rng.uniform(0, 1) ** 2) * disc
+    bok[y0:y1, x0:x1] += col * amt[..., None]
+bok = gaussian_filter(bok, (1.6 * S, 1.6 * S, 0))
+img = 1 - (1 - img) * (1 - np.clip(bok, 0, 1))
 
 
-# --- trees: tall and slender, with layered canopies --------------------------------------
-LEAF = fbm(5, 90, 0.6, 61)                       # shared leaf texture
-LEAF_FINE = fbm(4, 260, 0.6, 62)
+# --- the dome: glass ribs overhead, in true perspective -------------------------------
+# A camera at the Dome's floor, tipped up so the horizon sits at HZ. Ribs are
+# meridians and rings of a sphere round it.
+FOV_Y = math.radians(100)
+f = (H / 2) / math.tan(FOV_Y / 2)
+pitch = math.atan((HZ - 0.5) * H / f)
 
 
-def tree(x, base, height, col, seed, haze=0.0):
-    global img
+def project(az, el):
+    x = np.cos(el) * np.sin(az)
+    y = np.sin(el)
+    z = np.cos(el) * np.cos(az)
+    # tip the camera up by `pitch`
+    yc = y * math.cos(pitch) - z * math.sin(pitch)
+    zc = y * math.sin(pitch) + z * math.cos(pitch)
+    ok = zc > 0.05
+    sx = W / 2 + f * x / np.where(ok, zc, 1)
+    sy = H / 2 - f * yc / np.where(ok, zc, 1)
+    return sx, sy, ok
+
+
+lines = np.zeros((H, W), np.float32)
+
+
+def draw(sx, sy, ok, weight):
+    m = ok & (sx >= 0) & (sx < W - 1) & (sy >= 0) & (sy < H - 1)
+    np.add.at(lines, (sy[m].astype(int), sx[m].astype(int)), weight[m] if np.ndim(weight) else weight)
+
+
+t = np.linspace(0, 1, 9000)
+for az in np.radians(np.arange(-75, 76, 18.75)):          # meridians
+    el = np.radians(3 + 87 * t)
+    sx, sy, ok = project(np.full_like(el, az), el)
+    draw(sx, sy, ok, 0.03 + 0.07 * t)                     # brighter overhead
+for deg in (34, 61):                              # rings
+    az = np.radians(-85 + 170 * t)
+    sx, sy, ok = project(az, np.full_like(az, math.radians(deg)))
+    draw(sx, sy, ok, 0.035)
+lines = gaussian_filter(lines, 0.9 * S) * 5.0
+glow = gaussian_filter(lines, 14 * S) * 4.0
+ribs = np.clip(lines * 0.9 + glow, 0, 1)
+# Overhead they fade before the horizon; round the sides they come all the
+# way down to the ground, where the dome meets the land.
+side = smoothstep(0.22, 0.48, np.abs(u - 0.5))
+ribs *= np.maximum(smoothstep(HZ - 0.10, HZ - 0.40, v), side * smoothstep(HZ + 0.01, HZ - 0.06, v))
+ribs *= (1 - 0.55 * field(0.5, HZ - 0.03, 0.30, 0.26))    # and behind the windows
+img = screen(img, FUR, 0.30 * ribs)
+# glints where the light catches the glass
+glint = field(0.80, 0.10, 0.10, 0.08) + 0.6 * field(0.22, 0.06, 0.08, 0.06)
+img = screen(img, ICE, 0.5 * ribs * glint)
+
+# --- the land the dome carries: a meadow of the home world --------------------------
+# Layers of rolling hills, hazier with distance; a stream holding the light;
+# tiered Andalite trees as dark silhouettes at the sides; grass in the
+# foreground. Kept soft, as if the eye is focused on the windows in front.
+from PIL import ImageDraw
+
+
+def ridge(base, amp, seed, freq, rough=0.45):
+    """A rolling hill line across the screen: y (fraction) for each column."""
     r = np.random.default_rng(seed)
-    bend = (r.random() - 0.5) * 0.16 * height
-    pad = int(0.45 * height)
-    x0, x1 = int(max(0, x - pad)), int(min(W, x + pad))
-    y0, y1 = int(max(0, base - height * 1.12)), int(min(H, base + 4 * S))
-    if x0 >= x1 or y0 >= y1:
-        return
-    bx, by = xx[y0:y1, x0:x1], yy[y0:y1, x0:x1]
-    patch = img[y0:y1, x0:x1]
-    far = mix(np.zeros(3, np.float32), horizon_col, haze)
-
-    # trunk: tapering, gently bent, dark with a faint lit edge on the planet's side
-    k = np.clip((base - by) / (height * 0.75), 0, 1)
-    cx = x + bend * k ** 2
-    half = (0.016 * height) * (1 - 0.75 * k) + 0.9 * S
-    trunk = smoothstep(half + 1.0, half - 1.0, np.abs(bx - cx)) * (by <= base) * (k < 1)
-    bark = mix(hexc("#04080f"), horizon_col, haze)
-    patch = mix(patch, bark, trunk)
-    edge = trunk * smoothstep(-0.2, 0.9, (bx - cx) / np.maximum(half, 1e-3))
-    patch = patch + (0.10 * (1 - haze) * edge)[..., None] * hexc("#7fb8f0")
-
-    # crown: a few irregular foliage clumps on branches, each made of many small leafy tufts.
-    # Shading is mostly per-clump (not per-tuft), so it reads as foliage rather than bubbles.
-    cxc = x + bend * 0.55
-    cyc = base - height * 0.66
-    rx, ry = height * 0.24, height * 0.30
-    leafy = LEAF[y0:y1, x0:x1]
-    fine = LEAF_FINE[y0:y1, x0:x1]
-    mask = np.zeros_like(bx)
-    shade = np.zeros_like(bx)
-    nclump = 4 + int(r.random() * 3)
-    clumps = [(cxc + (r.random() - 0.5) * 0.10 * height, cyc - ry * 0.55, 0.15 * height)]
-    for i in range(nclump - 1):
-        a_ = (i / (nclump - 1)) * math.pi + (r.random() - 0.5) * 0.5
-        clumps.append((cxc + rx * 0.75 * math.cos(a_ + math.pi) * (0.7 + 0.4 * r.random()),
-                       cyc + ry * (0.05 + 0.45 * r.random()) - ry * 0.25 * math.sin(a_),
-                       height * (0.10 + 0.05 * r.random())))
-    for (ccx, ccy, cr) in clumps:
-        # branch from the trunk to the clump
-        tb = base - height * 0.5
-        sx = x + bend * 0.25
-        t = np.clip(((bx - sx) * (ccx - sx) + (by - tb) * (ccy - tb)) / max((ccx - sx) ** 2 + (ccy - tb) ** 2, 1), 0, 1)
-        d = np.hypot(bx - (sx + t * (ccx - sx)), by - (tb + t * (ccy - tb)))
-        bw = (0.010 * height) * (1 - 0.7 * t) + 0.7 * S
-        patch = mix(patch, bark, smoothstep(bw + 1.0, bw - 1.0, d))
-        for _ in range(30):
-            a_ = r.random() * 2 * math.pi
-            rr = math.sqrt(r.random())
-            ox, oy = cr * 0.8 * rr * math.cos(a_), cr * 0.6 * rr * math.sin(a_)
-            br = height * (0.022 + 0.022 * r.random())
-            e = ((bx - (ccx + ox)) / br) ** 2 + ((by - (ccy + oy)) / (br * 0.75)) ** 2
-            blob = smoothstep(1.0 + 0.8 * (leafy - 0.5) + 0.7 * (fine - 0.5), 0.55, e)
-            tuft = np.clip(0.75 - 0.25 * (by - (ccy + oy)) / br, 0, 1)
-            clump = np.clip(0.55 - (by - ccy) / (cr * 1.5) + 0.5 * (bx - ccx) / cr, 0, 1)
-            crown = np.clip(0.5 - (by - cyc) / (ry * 2.0) + 0.5 * (bx - cxc) / rx, 0, 1)
-            lit = tuft * (0.25 + 0.75 * clump) * (0.35 + 0.65 * crown)
-            shade = np.where(blob > mask, lit, shade)
-            mask = np.maximum(mask, blob)
-    canopy = mix(col * 0.05, col * 0.70, (shade * (0.45 + 0.5 * leafy + 0.5 * fine)) ** 1.25)
-    canopy = mix(canopy, horizon_col * 0.9, haze)
-    patch = mix(patch, canopy, mask)
-    inner = gaussian_filter(mask, 3.0 * S)
-    edge = np.clip(mask * (1 - inner) * 2.2, 0, 1)
-    rim = edge * np.clip(0.2 + (bx - cxc) / rx - 0.7 * (by - cyc) / ry, 0, 1)
-    patch = patch + (0.45 * (1 - haze) * rim)[..., None] * hexc("#a8d8ff")
-    img[y0:y1, x0:x1] = patch
+    x = np.linspace(0, 1, W)
+    y = np.zeros(W)
+    a, f = 1.0, freq
+    for _ in range(5):
+        ph = r.uniform(0, 2 * np.pi)
+        y += a * np.sin(2 * np.pi * f * x + ph)
+        a *= rough
+        f *= 2.1
+    return base - amp * (y - y.min()) / (y.max() - y.min() + 1e-6)
 
 
-ground = lambda x: near[int(np.clip(x, 0, W - 1))] + 0.015 * H          # noqa: E731
-canopy_cols = [hexc("#3a5fb0"), hexc("#5a46a0"), hexc("#2b7f9a"), hexc("#7a4a96")]
-placements = [  # x, extra depth below the near ridge, height, colour, haze
-    (0.065, 0.20, 0.52, 0, 0.0), (0.165, 0.10, 0.34, 1, 0.08), (0.240, 0.035, 0.18, 2, 0.32),
-    (0.940, 0.22, 0.55, 1, 0.0), (0.845, 0.11, 0.33, 2, 0.08), (0.770, 0.04, 0.17, 3, 0.32),
-]
-for i, (tx, dep, th, ci, hz) in sorted(enumerate(placements), key=lambda p: p[1][1]):
-    xpix = tx * W
-    tree(xpix, ground(xpix) + dep * H, th * H, canopy_cols[ci], 100 + i, hz)
+def hills(img, line, col_top, col_bottom, soft):
+    edge = smoothstep(-soft, soft, (v - line[None, :]) * H)
+    depth = np.clip((v - line[None, :]) / 0.25, 0, 1)
+    col = col_top[None, None, :] * (1 - depth[..., None]) + col_bottom[None, None, :] * depth[..., None]
+    # a faint rim of light along the crest, from the dome's glow
+    rim = np.exp(-(((v - line[None, :]) * H) / (2.2 * S)) ** 2) * 0.09
+    out = img * (1 - edge[..., None]) + col * edge[..., None]
+    return screen(out, FUR, rim)
 
-# --- finish: bloom, vignette, grain -----------------------------------------------------------
-lum = img.mean(-1)
-bloom = blur(np.clip(img - 0.55, 0, None), 18) * 0.6 + blur(np.clip(img - 0.35, 0, None), 4) * 0.25
-img = img + bloom
-vig = 1 - 0.35 * smoothstep(0.55, 1.15, np.sqrt(((u - 0.5) * 1.15) ** 2 + ((v - 0.48) * 1.0) ** 2))
-img = img * vig[..., None]
-img = img + (rng.standard_normal((H, W, 1)).astype(np.float32) * 0.010)
-img = np.clip(img, 0, 1) ** (1 / 1.04)
-Image.fromarray((img * 255 + 0.5).astype(np.uint8)).save(OUT, optimize=True)
-print(OUT, W, H)
+
+# the glow of the far horizon, behind the hills
+img = screen(img, FUR, 0.16 * np.exp(-((v - HZ + 0.01) / 0.035) ** 2) * field(0.5, HZ, 0.6, 1.0))
+img = hills(img, ridge(HZ + 0.004, 0.035, 11, 1.3), hexc("#163a5e"), hexc("#0d2440"), 3.0 * S)
+img = hills(img, ridge(HZ + 0.030, 0.045, 12, 0.9), hexc("#0f2e45"), hexc("#0a1d2e"), 2.0 * S)
+
+# A still lake in the middle distance, holding the glow of the horizon and
+# the dome's light; the near meadow rises in front of it.
+lake_top = HZ + 0.034
+water = smoothstep(lake_top - 0.001, lake_top + 0.002, v)
+streaks = np.clip(gaussian_filter(rng.uniform(0, 1, (H, W)).astype(np.float32), (0.8 * S, 30 * S)) * 7 - 3.0, 0, 1)
+depth_w = np.clip((v - lake_top) / 0.06, 0, 1)
+wcol = (hexc("#1f4f78") * (1 - depth_w[..., None]) + hexc("#0b2540") * depth_w[..., None])
+wcol = wcol * (0.85 + 0.25 * field(0.5, lake_top, 0.45, 1.0))[..., None]
+img = img * (1 - water[..., None]) + wcol * water[..., None]
+img = screen(img, ICE, 0.10 * water * streaks * (1 - depth_w))
+img = screen(img, FUR, 0.25 * np.exp(-((v - lake_top) / 0.0025) ** 2) * field(0.5, HZ, 0.5, 1.0))  # the far shore's glint
+img = hills(img, ridge(HZ + 0.105, 0.035, 13, 0.7), hexc("#0b2433"), hexc("#071723"), 1.6 * S)
+
+# --- Andalite trees: tall, slender, with tiered canopies --------------------------
+def tree(draw, x, base, height, col, rim, seed):
+    r = np.random.default_rng(seed)
+    bend = (r.uniform() - 0.5) * 0.10 * height
+    top = base - height
+    # trunk: slim, slightly curved, tapering
+    pts_l, pts_r = [], []
+    for k in np.linspace(0, 1, 24):
+        cx = x + bend * k * k
+        half = (0.018 * height) * (1 - 0.7 * k) + 1.2 * S
+        y = base - k * height * 0.92
+        pts_l.append((cx - half, y))
+        pts_r.append((cx + half, y))
+    draw.polygon(pts_l + pts_r[::-1], fill=col)
+    # canopy: a few drooping tiers, each a loose cluster of leaf-masses, so
+    # the edges are soft and broken rather than clean discs
+    tiers = int(r.integers(3, 5))
+    for j in range(tiers):
+        k = 0.60 + 0.40 * j / max(1, tiers - 1)
+        cx = x + bend * k * k
+        cy = base - k * height * 0.95
+        half = height * (0.17 - 0.07 * j / max(1, tiers - 1)) * r.uniform(0.85, 1.1)
+        th = height * 0.022
+        for _ in range(int(14 + 10 * half / height * 10)):
+            t = r.uniform(-1, 1)
+            px = cx + t * half
+            py = cy + (t * t) * th * 1.6 + r.normal(0, th * 0.5)        # tips droop
+            rx = height * r.uniform(0.018, 0.034) * (1.2 - 0.5 * abs(t))
+            ry = rx * r.uniform(0.45, 0.7)
+            draw.ellipse((px - rx, py - ry, px + rx, py + ry), fill=col)
+
+
+def grove(specs, blur, col, rim):
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    for i, (fx, fb, fh) in enumerate(specs):
+        tree(d, fx * W, fb * H, fh * H, col, rim, 400 + i + int(fh * 1000))
+    arr = np.asarray(layer).astype(np.float32) / 255
+    rgb, a = arr[..., :3], arr[..., 3]
+    rgb = gaussian_filter(rgb * a[..., None], (blur, blur, 0))
+    a = gaussian_filter(a, blur)
+    return rgb, a
+
+
+def put(img, rgb_a):
+    rgb, a = rgb_a
+    return img * (1 - a[..., None]) + rgb
+
+
+# far trees, small and hazy, along the ridges at the sides
+far = [(0.06, HZ + 0.03, 0.10), (0.11, HZ + 0.028, 0.13), (0.15, HZ + 0.035, 0.08),
+       (0.84, HZ + 0.03, 0.11), (0.89, HZ + 0.025, 0.14), (0.95, HZ + 0.035, 0.09)]
+img = put(img, grove(far, 2.2 * S, (20, 50, 78, 255), (70, 120, 170, 255)))
+# near trees, tall and dark, framing the screen
+near = [(0.035, 0.98, 0.62), (0.13, 1.02, 0.50), (0.90, 1.0, 0.58), (0.975, 0.97, 0.66)]
+img = put(img, grove(near, 3.2 * S, (6, 16, 28, 255), (60, 110, 160, 255)))
+
+# --- grass: the near meadow, dark, with fine blades catching the light --------------
+gl = np.zeros((H, W), np.float32)
+nb = int(9000 * W / 2880)
+bx = rng.uniform(0, W, nb)
+by = H * (1.0 - 0.20 * rng.uniform(0, 1, nb) ** 1.8)
+blen = (6 + 44 * np.clip((by / H - 0.80) / 0.20, 0, 1) ** 1.5) * S
+for x0, y0, L in zip(bx, by, blen):
+    k = np.linspace(0, 1, 12)
+    px = (x0 + (rng.uniform() - 0.5) * 0.4 * L * k * k).astype(int)
+    py = (y0 - L * k).astype(int)
+    m = (px >= 0) & (px < W) & (py >= 0) & (py < H)
+    np.add.at(gl, (py[m], px[m]), 0.10 + 0.25 * k[m])
+gl = gaussian_filter(gl, 1.4 * S)
+img = img * (1 - 0.55 * np.clip(gl * 2, 0, 1))[..., None]        # dark blades
+img = screen(img, TEAL, np.clip(gl * 0.7, 0, 0.35))                   # their lit tips
+
+# motes of light drifting over the meadow
+mo = np.zeros((H, W), np.float32)
+for _ in range(int(70 * W / 2880)):
+    mx, my = rng.uniform(0, W), H * rng.uniform(HZ + 0.04, 0.97)
+    if abs(mx / W - 0.5) < 0.2 and my / H < 0.85:
+        continue
+    if 0 <= int(my) < H and 0 <= int(mx) < W:
+        mo[int(my), int(mx)] += rng.uniform(0.6, 1.0)
+mo = gaussian_filter(mo, 2.5 * S) * 60 * S * S
+img = screen(img, hexc("#a8e8d8"), np.clip(mo, 0, 0.8))
+
+# --- the base of the dome: a thin line of light where glass meets ground -----------
+line = np.exp(-((v - HZ) / (0.0018 * 1920 / H)) ** 2) * (0.15 + 0.85 * side)
+img = screen(img, FUR, 0.30 * line)
+
+# --- finish: vignette and fine dither so gradients never band -------------------------
+vig = 1 - 0.38 * smoothstep(0.35, 1.05, np.hypot((u - 0.5) * 1.15, (v - 0.48) * 1.3))
+img *= vig[..., None]
+img = np.clip(img, 0, 1) ** (1 / 1.05)
+img = img * 255 + rng.uniform(-0.7, 0.7, img.shape)
+Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(OUT, optimize=True)
+print(OUT, f"{W}x{H}")
