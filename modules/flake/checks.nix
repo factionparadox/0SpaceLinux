@@ -43,6 +43,7 @@ in
 
       testScript = ''
         import json
+        import time
         from PIL import Image, ImageStat
 
         uid = "1000"
@@ -86,7 +87,7 @@ in
         print("ring:", ring["orbit"], len(ring["tiles"]), "tiles")
 
         ship.send_key("meta_l-right")
-        ship.sleep(0.15)
+        time.sleep(0.15)   # mid-spin (the spin takes 320 ms)
         shot("03-spinning")
         ship.sleep(2)
         shot("04-turned")

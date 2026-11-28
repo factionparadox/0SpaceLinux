@@ -25,6 +25,10 @@ jobs:
   ship:
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    # pipefail, so a failed build isn't hidden by the `| tail` after it.
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Make room
         run: |
