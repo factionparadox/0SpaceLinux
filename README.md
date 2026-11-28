@@ -319,7 +319,9 @@ overview. The screenshots are kept with each run. Locally:
 
 On `main`, everything 0-Space compiles itself (the liberated systemd,
 Plymouth built against it for the boot splash, the carousel) is uploaded
-to the repository's `cache` release, a plain Nix binary cache. Every ship
+to the repository's `cache` release, a plain Nix binary cache. Unfree
+packages (Discord) are never uploaded, as their licences don't allow it;
+a ship builds those itself, as with any NixOS. Every ship
 reads from it after cache.nixos.org, so a rebuild at home downloads those
 instead of compiling them. It's unsigned (Actions has no signing key
 without a repository secret) and marked trusted, which trusts it exactly as

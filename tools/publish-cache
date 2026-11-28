@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """Publish the ship's own builds to its cache (a GitHub release).
 
-    tools/publish-cache <store path or result link>...
+    tools/publish-cache [--unfree names.json] <store path or result link>...
 
 Takes everything those paths need, keeps only what cache.nixos.org doesn't
 have (what 0-Space compiles itself: the liberated systemd, Plymouth built
 against it, the carousel, ...), and uploads it to the "cache" release as a
 flat Nix binary cache. Paths Nix always builds locally (allowSubstitutes =
 false, such as the systemd swap's rewrites) are left out: no ship would ever
-download them. Assets no longer needed are removed, so the release holds
-exactly one generation.
+download them. So is anything named after an unfree package in the
+--unfree list (nixpkgs' licences don't allow redistributing those). Assets
+no longer wanted are removed first, so the release holds exactly one
+generation.
 
-Needs `nix` and `gh` (with GH_TOKEN) on PATH.
+Talks to GitHub's REST API with GH_TOKEN, for GITHUB_REPOSITORY.
 """
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -69,12 +72,15 @@ def worth_caching(derivers):
     return result
 
 
-def main(roots):
+def main(roots, unfree=()):
     infos = path_infos(roots)
     own = [p for p, i in infos.items() if not any(s.startswith(UPSTREAM_KEY) for s in i.get("signatures", []))]
     derivers = {p: infos[p].get("deriver") for p in own}
     allowed = worth_caching(set(derivers.values()))
-    wanted = sorted(p for p in own if allowed.get(derivers[p], False))
+    def is_unfree(p):
+        name = Path(p).name.split("-", 1)[1]
+        return any(name == u or name.startswith(u + "-") for u in unfree)
+    wanted = sorted(p for p in own if allowed.get(derivers[p], False) and not is_unfree(p))
     size = sum(infos[p].get("narSize", 0) for p in wanted)
     print(f"{len(infos)} paths in all; {len(own)} not on cache.nixos.org; "
           f"{len(wanted)} to publish ({size / 1e6:.0f} MB unpacked)")
@@ -102,24 +108,60 @@ def main(roots):
     for extra in ("log", "realisations"):
         shutil.rmtree(cache / extra, ignore_errors=True)
 
-    if subprocess.run(["gh", "release", "view", TAG], capture_output=True).returncode != 0:
-        run("gh", "release", "create", TAG, "--title", "0-Space cache", "--latest=false",
-            "--notes", "The ship's own builds, as a Nix binary cache. Used automatically by every 0-Space ship; nothing to download by hand.")
+    repo = os.environ["GITHUB_REPOSITORY"]
+    release = gh_json("GET", f"repos/{repo}/releases/tags/{TAG}", ok_missing=True)
+    if release is None:
+        release = gh_json("POST", f"repos/{repo}/releases", fields={
+            "tag_name": TAG, "name": "0-Space cache", "make_latest": "false",
+            "body": "The ship's own builds, as a Nix binary cache. Every 0-Space ship uses it "
+                    "automatically; nothing here needs downloading by hand."})
+    assets = {}
+    page = 1
+    while True:
+        batch = gh_json("GET", f"repos/{repo}/releases/{release['id']}/assets?per_page=100&page={page}")
+        assets.update({a["name"]: a["id"] for a in batch})
+        if len(batch) < 100:
+            break
+        page += 1
 
-    assets = json.loads(run("gh", "release", "view", TAG, "--json", "assets"))["assets"]
-    existing = {a["name"] for a in assets}
     files = sorted(f.name for f in cache.iterdir())
-    new = [f for f in files if f not in existing or f == "nix-cache-info" or f.endswith(".narinfo")]
-    print(f"uploading {len(new)} of {len(files)} files")
-    for i in range(0, len(new), 20):
-        run("gh", "release", "upload", TAG, "--clobber", *[str(cache / f) for f in new[i:i + 20]])
-    stale = sorted(existing - set(files))
+    # Changing files (narinfos, nix-cache-info) are replaced; NARs are named
+    # by their hash, so one already there is already right.
+    replace = [f for f in files if f in assets and not f.endswith(".nar.zst")]
+    stale = sorted(set(assets) - set(files)) + replace
+    print(f"removing {len(stale)} files")
     for name in stale:
-        run("gh", "release", "delete-asset", TAG, name, "--yes")
-    print(f"removed {len(stale)} stale files")
+        gh_json("DELETE", f"repos/{repo}/releases/assets/{assets[name]}")
+    new = [f for f in files if f not in assets or f in replace]
+    print(f"uploading {len(new)} of {len(files)} files")
+    for name in new:
+        subprocess.run(["curl", "-sSf", "--retry", "3", "-X", "POST",
+                        "-H", f"Authorization: Bearer {os.environ['GH_TOKEN']}",
+                        "-H", "Content-Type: application/octet-stream",
+                        "--data-binary", f"@{cache / name}", "-o", "/dev/null",
+                        f"https://uploads.github.com/repos/{repo}/releases/{release['id']}/assets?name={name}"],
+                       check=True)
+    print("done")
+
+
+def gh_json(method, path, fields=None, ok_missing=False):
+    cmd = ["gh", "api", "-X", method, path]
+    for k, v in (fields or {}).items():
+        cmd += ["-f", f"{k}={v}"]
+    r = subprocess.run(cmd, text=True, capture_output=True)
+    if r.returncode != 0:
+        if ok_missing and "404" in r.stderr + r.stdout:
+            return None
+        sys.exit(f"gh api {method} {path} failed: {r.stderr.strip()} {r.stdout.strip()}")
+    return json.loads(r.stdout) if r.stdout.strip() else None
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    unfree = []
+    if args[:1] == ["--unfree"]:
+        unfree = json.load(open(args[1]))
+        args = args[2:]
+    if not args:
         sys.exit(__doc__)
-    main(sys.argv[1:])
+    main(args, unfree)

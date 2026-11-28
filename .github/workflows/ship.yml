@@ -81,4 +81,4 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/publish-cache ./ship
+        run: tools/publish-cache --unfree "$(nix build --no-link --print-out-paths .#unfree-names)" ./ship

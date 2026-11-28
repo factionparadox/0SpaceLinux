@@ -31,5 +31,16 @@ in
           ++ ship.zerospace.ownBuilds;
       in
       pkgs.linkFarmFromDrvs "0space-own-builds" own;
+
+    # The ship's unfree packages (Discord, say), by name. nixpkgs doesn't
+    # cache them because their licences don't allow it, and neither does
+    # ours: tools/publish-cache leaves out anything named after one of these.
+    packages.unfree-names =
+      let
+        ship = config.flake.nixosConfigurations.dome-ship.config;
+        home = builtins.concatMap (u: u.home.packages) (builtins.attrValues ship.home-manager.users);
+        unfree = builtins.filter (p: p.meta.unfree or false) (ship.environment.systemPackages ++ home);
+      in
+      pkgs.writeText "0space-unfree-names" (builtins.toJSON (map (p: p.pname or (builtins.parseDrvName p.name).name) unfree));
   };
 }
