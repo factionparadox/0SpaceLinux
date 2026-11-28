@@ -99,7 +99,7 @@ in
 
         # The compositor and the shell must both still be running (a QML
         # error, such as a bad palette, stops the shell).
-        ship.succeed("pgrep -x wayfire")
+        ship.succeed("pgrep -f wayfire")   # (Nix wraps it as .wayfire-wrapped)
         ship.succeed("pgrep -f 'quickshell -p'")
       '';
     };
