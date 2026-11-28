@@ -1,0 +1,80 @@
+# Builds the whole ship on GitHub's machines, tests it, and fills the ship's
+# own cache, so a rebuild at home downloads everything and compiles nothing.
+#
+#   1. Build the reference Dome ship (hosts/dome-ship), as a laptop would.
+#   2. Boot it in a VM and test the Dome: the session, the carousel, the
+#      shell. The screenshots are kept with the run as "dome-screenshots".
+#   3. On main, publish everything 0-Space compiles itself to the "cache"
+#      release, which every ship reads from (modules/features/cache.nix).
+name: Ship
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "ship/**"]
+    paths-ignore: ["README.md", "docs/**"]
+
+concurrency:
+  group: ship-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # to upload to the cache release
+
+jobs:
+  ship:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
+            /usr/local/share/boost /usr/share/swift /usr/local/.ghcup
+          sudo docker image prune --all --force >/dev/null || true
+          df -h /
+
+      - name: Let the VM test use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://github.com/factionparadox/0SpaceLinux/releases/download/cache?trusted=1&priority=45
+            system-features = nixos-test benchmark big-parallel kvm
+            max-jobs = auto
+            cores = 0
+
+      - name: Build the ship
+        run: |
+          nix build .#nixosConfigurations.dome-ship.config.system.build.toplevel \
+            --out-link ship --print-out-paths --log-format bar-with-logs 2>&1 | tail -n 100
+
+      - name: Test the Dome in a VM
+        id: test
+        run: nix build .#checks.x86_64-linux.dome --out-link dome-test -L 2>&1 | tail -n 150
+
+      - name: Keep the screenshots
+        if: always()
+        run: |
+          mkdir -p screenshots
+          cp -L dome-test/*.png screenshots/ 2>/dev/null || true
+          ls -l screenshots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dome-screenshots
+          path: screenshots/
+          retention-days: 30
+
+      - name: Publish to the ship's cache
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/publish-cache ./ship

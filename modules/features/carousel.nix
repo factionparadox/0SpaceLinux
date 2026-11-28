@@ -27,5 +27,6 @@ in
       enable = true;
       plugins = [ (carousel pkgs) ];
     };
+    zerospace.ownBuilds = [ (carousel pkgs) ];
   };
 }

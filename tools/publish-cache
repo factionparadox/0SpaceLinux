@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Publish the ship's own builds to its cache (a GitHub release).
+
+    tools/publish-cache <store path or result link>...
+
+Takes everything those paths need, keeps only what cache.nixos.org doesn't
+have (what 0-Space compiles itself: the liberated systemd, Plymouth built
+against it, the carousel, ...), and uploads it to the "cache" release as a
+flat Nix binary cache. Paths Nix always builds locally (allowSubstitutes =
+false, such as the systemd swap's rewrites) are left out: no ship would ever
+download them. Assets no longer needed are removed, so the release holds
+exactly one generation.
+
+Needs `nix` and `gh` (with GH_TOKEN) on PATH.
+"""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TAG = "cache"
+UPSTREAM_KEY = "cache.nixos.org-1:"
+
+
+def run(*cmd, **kw):
+    return subprocess.run(cmd, check=True, text=True, capture_output=True, **kw).stdout
+
+
+def path_infos(roots):
+    out = json.loads(run("nix", "path-info", "--recursive", "--json", "--sigs", *roots))
+    # Older Nix gives a list of objects with "path"; newer a dict keyed by path.
+    if isinstance(out, list):
+        return {i["path"]: i for i in out}
+    return {p: (i or {}) for p, i in out.items()}
+
+
+def substitutable(derivers):
+    """Map deriver -> False if its derivation forbids substitution."""
+    result = {}
+    present = [d for d in derivers if d and Path(d).exists()]
+    for i in range(0, len(present), 200):
+        chunk = present[i:i + 200]
+        shown = json.loads(run("nix", "derivation", "show", *chunk))
+        shown = shown.get("derivations", shown)
+        for drv, info in shown.items():
+            env = info.get("env", {})
+            key = drv if drv.startswith("/nix/store/") else "/nix/store/" + drv
+            result[key] = env.get("allowSubstitutes", "1") != ""
+    return result
+
+
+def main(roots):
+    infos = path_infos(roots)
+    own = [p for p, i in infos.items() if not any(s.startswith(UPSTREAM_KEY) for s in i.get("signatures", []))]
+    derivers = {p: infos[p].get("deriver") for p in own}
+    allowed = substitutable(set(derivers.values()))
+    wanted = sorted(p for p in own if allowed.get(derivers[p], True))
+    size = sum(infos[p].get("narSize", 0) for p in wanted)
+    print(f"{len(infos)} paths in all; {len(own)} not on cache.nixos.org; "
+          f"{len(wanted)} to publish ({size / 1e6:.0f} MB unpacked)")
+    for p in wanted:
+        print("  ", p)
+
+    tmp = Path(tempfile.mkdtemp())
+    cache = tmp / "cache"
+    run("nix", "copy", "--to", f"file://{cache}?compression=zstd", *wanted)
+
+    # Flatten: release assets can't live in folders, so the NARs sit beside
+    # the narinfos and each narinfo points straight at its file.
+    for nar in (cache / "nar").iterdir():
+        shutil.move(str(nar), cache / nar.name)
+    (cache / "nar").rmdir()
+    for info in cache.glob("*.narinfo"):
+        text = info.read_text().replace("URL: nar/", "URL: ")
+        info.write_text(text)
+    (cache / "nix-cache-info").write_text("StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 45\n")
+    for extra in ("log", "realisations"):
+        shutil.rmtree(cache / extra, ignore_errors=True)
+
+    if subprocess.run(["gh", "release", "view", TAG], capture_output=True).returncode != 0:
+        run("gh", "release", "create", TAG, "--title", "0-Space cache", "--latest=false",
+            "--notes", "The ship's own builds, as a Nix binary cache. Used automatically by every 0-Space ship; nothing to download by hand.")
+
+    assets = json.loads(run("gh", "release", "view", TAG, "--json", "assets"))["assets"]
+    existing = {a["name"] for a in assets}
+    files = sorted(f.name for f in cache.iterdir())
+    new = [f for f in files if f not in existing or f == "nix-cache-info" or f.endswith(".narinfo")]
+    print(f"uploading {len(new)} of {len(files)} files")
+    for i in range(0, len(new), 20):
+        run("gh", "release", "upload", TAG, "--clobber", *[str(cache / f) for f in new[i:i + 20]])
+    stale = sorted(existing - set(files))
+    for name in stale:
+        run("gh", "release", "delete-asset", TAG, name, "--yes")
+    print(f"removed {len(stale)} stale files")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    main(sys.argv[1:])

@@ -6,6 +6,12 @@
       description = "The aristh: the one user this Dome ship is set up for.";
     };
 
+    options.zerospace.ownBuilds = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ ];
+      description = "Packages 0-Space compiles itself, which the ship's own cache holds.";
+    };
+
     config = {
       nix.settings = {
         experimental-features = [ "nix-command" "flakes" ];
