@@ -105,8 +105,11 @@ def main(roots, unfree=()):
             info.unlink()
     shutil.rmtree(cache / "nar")
     (cache / "nix-cache-info").write_text("StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 45\n")
-    for extra in ("log", "realisations"):
-        shutil.rmtree(cache / extra, ignore_errors=True)
+    # Only the cache itself: narinfos, NARs and nix-cache-info. (nix copy
+    # also writes logs, realisations and build traces, which ships don't read.)
+    for extra in cache.iterdir():
+        if not (extra.name.endswith((".narinfo", ".nar.zst")) or extra.name == "nix-cache-info"):
+            shutil.rmtree(extra) if extra.is_dir() else extra.unlink()
 
     repo = os.environ["GITHUB_REPOSITORY"]
     release = gh_json("GET", f"repos/{repo}/releases/tags/{TAG}", ok_missing=True)
