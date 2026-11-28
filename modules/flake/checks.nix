@@ -56,7 +56,7 @@ in
 
         def shot(name):
             as_aristh(f"grim /tmp/{name}.png")
-            ship.copy_from_vm(f"/tmp/{name}.png")
+            ship.copy_from_machine(f"/tmp/{name}.png")
             img = Image.open(f"{ship.out_dir}/{name}.png").convert("RGB")
             spread = max(ImageStat.Stat(img).stddev)
             print(f"{name}: {img.size}, colour spread {spread:.1f}")
