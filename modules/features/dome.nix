@@ -4,15 +4,24 @@
 {
   flake.modules.nixos.dome = { config, lib, pkgs, ... }:
     let
-      art = ../../art;
-      shell = ../../shell;
+      # The art (the Dome rendered in the palette's colours) and the shell
+      # (with its generated Palette.qml), made at build time: lib/art.nix.
+      made = import ../../lib/art.nix pkgs;
+      art = made.art;
+      shell = made.shell;
+
+      lowPower = config.zerospace.dome.lowPower;
 
       wayfireIni = pkgs.writeText "0space-wayfire.ini"
         (builtins.replaceStrings
-          [ "quickshell -p /usr/share/0space/shell/shell.qml"
-            "/usr/libexec/polkit-gnome-authentication-agent-1" ]
-          [ "quickshell -p ${shell}/shell.qml"
-            "${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1" ]
+          ([ "quickshell -p /usr/share/0space/shell/shell.qml"
+             "/usr/libexec/polkit-gnome-authentication-agent-1" ]
+           # On battery: no frosted glass behind windows (re-blurring the
+           # screen on every change is the Dome's biggest power cost).
+           ++ lib.optional lowPower " blur ")
+          ([ "quickshell -p ${shell}/shell.qml"
+             "${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1" ]
+           ++ lib.optional lowPower " ")
           (builtins.readFile ../../shell/wayfire.ini));
 
       # Picks each screen's scale from its pixel density at login.
@@ -45,20 +54,7 @@
           [ -f "$user_glass" ] && export ZEROSPACE_GLASS="$user_glass"
         fi
 
-        # GTK: the 0Space theme is system-wide for GTK 3. GTK 4 (libadwaita)
-        # only reads ~/.config/gtk-4.0/gtk.css, so that's linked to the system
-        # copy and follows updates. A gtk.css of your own is left alone; the
-        # one-off copies older 0-Space versions made are cleared away.
-        for v in gtk-3.0 gtk-4.0; do
-          f="$HOME/.config/$v/gtk.css"
-          if [ -f "$f" ] && [ ! -L "$f" ] && head -n1 "$f" | grep -q '^@define-color accent_color #9fd4ff;$'; then
-            rm -f "$f"
-          fi
-        done
-        if [ ! -e "$HOME/.config/gtk-4.0/gtk.css" ] || [ -L "$HOME/.config/gtk-4.0/gtk.css" ]; then
-          mkdir -p "$HOME/.config/gtk-4.0"
-          ln -sfn /etc/0space/gtk4.css "$HOME/.config/gtk-4.0/gtk.css"
-        fi
+        # (GTK 4's theme in ~ is placed by Home Manager: home.nix.)
 
         config="$HOME/.config/wayfire.ini"
         [ -f "$config" ] || config=${wayfireIni}

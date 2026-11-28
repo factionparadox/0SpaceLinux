@@ -70,6 +70,7 @@ in
         renderer = ship.succeed("journalctl -b --no-pager | grep -Eio 'creating (gles2|pixman|vulkan) renderer' | tail -1 || true").strip()
         print("renderer:", renderer or "unknown")
 
+        ship.succeed("pgrep -f 'quickshell -p'")
         shot("01-empty-dome")
 
         for i in range(5):
@@ -95,8 +96,10 @@ in
         shot("05-overview")
         ship.send_key("meta_l-tab")
 
-        # The compositor must still be the one we started.
+        # The compositor and the shell must both still be running (a QML
+        # error, such as a bad palette, stops the shell).
         ship.succeed("pgrep -x wayfire")
+        ship.succeed("pgrep -f 'quickshell -p'")
       '';
     };
   };

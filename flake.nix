@@ -9,6 +9,9 @@
     # Hardware fixes and tuning per laptop model (the installer picks one).
     nixos-hardware.url = "git+https://github.com/NixOS/nixos-hardware?shallow=1";
     nixos-hardware.inputs.nixpkgs.follows = "nixpkgs";
+    # The aristh's own files, declared like the rest of the ship.
+    home-manager.url = "git+https://github.com/nix-community/home-manager?shallow=1";
+    home-manager.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   # Dendritic: every file under modules/ is a flake-parts module, picked up

@@ -139,7 +139,7 @@ in
         '';
         "0space/gtk4.css".source = gtk4Css;
         "swaylock/config".text = ''
-          image=${../../art/dome.png}
+          image=${(import ../../lib/art.nix pkgs).art}/dome.png
           scaling=fill
           indicator-idle-visible
           indicator-radius=110

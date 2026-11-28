@@ -1,4 +1,7 @@
-# The Andalite palette, shared by the theme and Mirrorwave.
+# The Andalite palette: the one place the ship's colours are set. The GTK
+# theme, Mirrorwave, the boot menu, the shell (as a generated Palette.qml)
+# and the Dome itself (rendered at build time) all take their colours from
+# here. Change one and the whole ship follows.
 # (Outside modules/ so import-tree doesn't load it as a module.)
 rec {
   c = {
@@ -13,6 +16,19 @@ rec {
     pink = "d46fa0";    # the trees of home
     red = "b8434f";
     green = "4fb89a";
+    teal = "2a9d9a";    # light through the dome glass, low down
+    violet = "5a3fa8";  # light through the dome glass, high up
+    ice = "cfe8ff";     # starlight and glints
+  };
+
+  # The Dome scene's own shades, as the shell draws them.
+  dome = {
+    skyHigh = c.void;
+    skyLow = "2a1f4a";
+    horizon = "7a4a7c";
+    grassDark = "0c2a33";
+    grassLight = "14454d";
+    treeBlue = "4c7fd0";
   };
 
   # 16 terminal colours: normal, then bright.

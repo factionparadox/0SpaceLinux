@@ -14,8 +14,9 @@ An Andalite war-cruiser for a desktop, built on NixOS.
   fading into haze, a still lake holding the light, tall tiered trees in
   silhouette and grass underfoot, under the dome's glass ribs with deep
   space beyond. All slightly out of focus, with the middle kept calm for
-  the carousel (`art/dome.png`, painted by `tools/render-dome.py`).
-  Running `python3 tools/render-dome.py out.png W H` paints it at any size.
+  the carousel. It's painted by `tools/render-dome.py` when the ship is
+  built, in the palette's colours; `python3 tools/render-dome.py out.png W H`
+  paints it at any size by hand.
 - **The ring floor**: the carousel's ring in perspective under the windows,
   marked in the script, with every window named and the front one bracketed.
 - **The script**: an invented alphabet. Thought-speak, window names and the
@@ -134,8 +135,8 @@ that corner back, or Super+B to keep them all out. Changing workstation
 shows the top-left corner for a moment, and a low battery keeps the
 bottom-right one out.
 
-The glass is the Dome itself, blurred: `art/dome-glass.png`, made by
-`tools/render-glass.py`. A Dome of your own is frosted the same way when you
+The glass is the Dome itself, blurred (`dome-glass.png`, made by
+`tools/render-glass.py` when the ship is built). A Dome of your own is frosted the same way when you
 log in. The pills, the launcher, the power menu and the volume display are
 all frosted panes: the Dome behind them, a thin tint, a sheen across the
 top, a glow along the bottom and a bright rim. The launcher and power menu
@@ -181,11 +182,16 @@ automatically by import-tree. Each feature is one file:
 | `modules/features/mirrorwave.nix` | Mirrorwave, the terminal |
 | `modules/features/apps.nix` | The standard apps, and the commands the keys use to reach the shell |
 | `modules/features/theme.nix` | Everything else's look: boot menu, splash, consoles, login, apps, lock |
+| `modules/features/battery.nix` | The battery boot entry |
+| `modules/features/home.nix` | The aristh's home, through Home Manager |
+| `modules/features/cache.nix` | The ship's own binary cache |
+| `modules/flake/checks.nix` | The Dome tested in a VM |
 | `modules/flake/hosts.nix` | Every folder in `hosts/` becomes a machine |
 | `modules/flake/installer.nix` | The installer ISO |
 
-Each machine has a folder in `hosts/`: its hardware, its user, and its forms
-list. The installer writes one for the machine it installs to, and the
+Each machine has a folder in `hosts/`: its hardware, its user, its forms
+list and, optionally, `home.nix` with the aristh's own Home Manager
+settings (programs, dotfiles). The installer writes one for the machine it installs to, and the
 installed ship keeps its design in `/etc/0space`.
 
 ### Liberated systemd without rebuilds
@@ -203,7 +209,10 @@ directly. Both PID 1s are liberated.
 ## Theme
 
 One Andalite palette (night navy, fur blue and tan, dome glass, the pink of
-home's trees) runs through everything you see:
+home's trees) runs through everything you see. It's set in one place,
+`lib/palette.nix`: the GTK theme, Mirrorwave, the boot menu, the shell (as
+a generated `Palette.qml`) and the Dome itself (rendered at build time) all
+take their colours from it, so changing a colour there changes it everywhere.
 
 | Where | What |
 |---|---|
@@ -300,6 +309,30 @@ Framework laptops get their hardware module automatically. After that,
 everything is `escafil`: `escafil scan` to look round, `escafil jump` to
 update to the newest 0-Space (your ship's own design in `hosts/` is kept).
 
+### Built on GitHub, tested in a VM, cached
+
+The Ship workflow (`.github/workflows/ship.yml`) builds the whole reference
+ship on every push, then boots it in a VM and tests the Dome: greetd login,
+five Mirrorwave windows, the carousel at rest, mid-spin, turned and in the
+overview. The screenshots are kept with each run. Locally:
+`nix build .#checks.x86_64-linux.dome`.
+
+On `main`, everything 0-Space compiles itself (the liberated systemd,
+Plymouth built against it for the boot splash, the carousel) is uploaded
+to the repository's `cache` release, a plain Nix binary cache. Every ship
+reads from it after cache.nixos.org, so a rebuild at home downloads those
+instead of compiling them. It's unsigned (Actions has no signing key
+without a repository secret) and marked trusted, which trusts it exactly as
+far as this flake is already trusted: only this repository's workflows can
+upload to it.
+
+### The battery entry
+
+Every generation has a second boot entry, "battery": the same ship
+without the frosted blur behind windows, and with the CPU on the
+power-saver profile from boot. Pick it in the boot menu when you'll be
+away from a charger.
+
 ### Building it yourself
 
 In WSL (ArchWSL is fine) or on any Linux:
@@ -361,5 +394,6 @@ Not yet tested:
 
 ## Art
 
-`art/dome.png` is the default Dome. Your own
+The default Dome is rendered from `lib/palette.nix` when the ship is built
+(`lib/art.nix`). Your own
 `~/.local/share/0space/art/dome.png` takes priority over it.

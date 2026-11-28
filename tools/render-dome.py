@@ -14,9 +14,14 @@ shell instead of against it. Rendered offline at full size, with dithering so
 the gradients never band.
 
     python3 tools/render-dome.py [out.png] [width] [height]
+
+Colours come from lib/palette.nix when ZEROSPACE_PALETTE names its JSON (the
+ship's build does this); otherwise the defaults below, which match it.
 """
 
+import json
 import math
+import os
 import sys
 
 import numpy as np
@@ -55,10 +60,17 @@ def screen(img, colour, amount):
     return 1 - (1 - img) * (1 - c)
 
 
-FUR = hexc("#6aa2d8")      # Andalite fur blue, the shell's accent
-TEAL = hexc("#2a9d9a")
-VIOLET = hexc("#5a3fa8")
-ICE = hexc("#cfe8ff")
+PALETTE = json.load(open(os.environ["ZEROSPACE_PALETTE"])) if os.environ.get("ZEROSPACE_PALETTE") else {}
+
+
+def pal(name, default):
+    return hexc(PALETTE.get(name, default))
+
+
+FUR = pal("fur", "6aa2d8")       # Andalite fur blue, the shell's accent
+TEAL = pal("teal", "2a9d9a")
+VIOLET = pal("violet", "5a3fa8")
+ICE = pal("ice", "cfe8ff")
 
 # --- the sky: deep at the top, lifting towards the horizon, dark below -------------
 top, mid, hz, low = hexc("#02040b"), hexc("#06102a"), hexc("#103456"), hexc("#030812")

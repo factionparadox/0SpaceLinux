@@ -19,23 +19,29 @@ import Quickshell.Services.Pipewire
 ShellRoot {
     id: root
 
-    // Andalite palette.
-    readonly property color skyHigh: "#071226"
-    readonly property color skyLow: "#2a1f4a"
-    readonly property color horizon: "#7a4a7c"
-    readonly property color grassDark: "#0c2a33"
-    readonly property color grassLight: "#14454d"
-    readonly property color furBlue: "#6aa2d8"
-    readonly property color furTan: "#d8c29a"
-    readonly property color treePink: "#d46fa0"
-    readonly property color treeRed: "#b8434f"
-    readonly property color treeBlue: "#4c7fd0"
-    readonly property color glass: "#9fd4ff"
+    // Andalite palette, from lib/palette.nix (Palette.qml is generated from
+    // it when the ship is built).
+    readonly property color skyHigh: Palette.skyHigh
+    readonly property color skyLow: Palette.skyLow
+    readonly property color horizon: Palette.horizon
+    readonly property color grassDark: Palette.grassDark
+    readonly property color grassLight: Palette.grassLight
+    readonly property color furBlue: Palette.fur
+    readonly property color furTan: Palette.tan
+    readonly property color treePink: Palette.pink
+    readonly property color treeRed: Palette.red
+    readonly property color treeBlue: Palette.treeBlue
+    readonly property color glass: Palette.glass
+    readonly property color textColour: Palette.text
+    // A palette colour at some opacity, as a colour or as a CSS string for
+    // Canvas gradients.
+    function a(c, alpha) { return Qt.rgba(c.r, c.g, c.b, alpha) }
+    function css(c, alpha) { return "rgba(" + Math.round(c.r * 255) + ", " + Math.round(c.g * 255) + ", " + Math.round(c.b * 255) + ", " + alpha + ")" }
     readonly property string userArt: Quickshell.env("HOME") + "/.local/share/0space/art/dome.png"
     readonly property string systemArt: Quickshell.env("ZEROSPACE_DOME") || "/usr/share/0space/art/dome.png"
 
-    readonly property color hull: "#0b1630"
-    readonly property color lineColour: "#24365a"
+    readonly property color hull: Palette.hull
+    readonly property color lineColour: Palette.line
 
     // ------------------------------------------------------------ the script
     // The Andalite script is a real font (art/0space-script.ttf, built by
@@ -160,8 +166,8 @@ ShellRoot {
             // light falling on the top of the glass
             const sheen = ctx.createLinearGradient(0, 0, 0, Math.min(height, 80));
             sheen.addColorStop(0, "rgba(190, 228, 255, 0.20)");
-            sheen.addColorStop(0.5, "rgba(159, 212, 255, 0.05)");
-            sheen.addColorStop(1, "rgba(159, 212, 255, 0)");
+            sheen.addColorStop(0.5, root.css(root.glass, 0.05));
+            sheen.addColorStop(1, root.css(root.glass, 0));
             ctx.fillStyle = sheen;
             ctx.fillRect(0, 0, width, height);
             // and glowing up from the bottom edge
@@ -496,7 +502,7 @@ ShellRoot {
                         // Sky: deep night overhead, warming towards the horizon.
                         let g = ctx.createLinearGradient(0, 0, 0, hz);
                         g.addColorStop(0.00, "#040914");
-                        g.addColorStop(0.45, "#0b1630");
+                        g.addColorStop(0.45, root.hull);
                         g.addColorStop(0.80, "#2a1d46");
                         g.addColorStop(1.00, "#6b3a5e");
                         ctx.fillStyle = g;
@@ -762,7 +768,7 @@ ShellRoot {
                             anchors.fill: parent
                             anchors.margins: -5
                             radius: 10
-                            color: Qt.rgba(0.42, 0.64, 0.85, 0.18)
+                            color: root.a(root.furBlue, 0.18)
                             border.color: root.glass
                             border.width: 1
                         }
@@ -892,7 +898,7 @@ ShellRoot {
                                 radius: height / 2
                                 color: ws.current ? root.furBlue : (ws.used ? root.furTan : "transparent")
                                 border.width: ws.current || ws.used ? 0 : 1
-                                border.color: Qt.rgba(0.62, 0.83, 1, 0.45)
+                                border.color: root.a(root.glass, 0.45)
                                 Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                             }
                             Text {
@@ -1173,8 +1179,8 @@ ShellRoot {
                         width: rows.width
                         height: 40
                         radius: 12
-                        color: armedHere ? Qt.rgba(0.72, 0.26, 0.31, 0.35)
-                             : current ? Qt.rgba(0.42, 0.64, 0.85, 0.22) : "transparent"
+                        color: armedHere ? root.a(root.treeRed, 0.35)
+                             : current ? root.a(root.furBlue, 0.22) : "transparent"
                         border.width: current || armedHere ? 1 : 0
                         border.color: armedHere ? root.treeRed : root.glass
 
@@ -1330,7 +1336,7 @@ ShellRoot {
                         Text {
                             visible: !search.text
                             text: "What do you need, " + (Quickshell.env("USER") || "aristh") + "?"
-                            color: Qt.rgba(0.85, 0.76, 0.6, 0.45)
+                            color: root.a(root.furTan, 0.45)
                             font.pixelSize: 22
                         }
                         Keys.onPressed: event => {
@@ -1371,7 +1377,7 @@ ShellRoot {
                         Rectangle {
                             anchors.fill: parent
                             radius: 8
-                            color: row.chosen ? Qt.rgba(0.42, 0.64, 0.85, 0.22) : "transparent"
+                            color: row.chosen ? root.a(root.furBlue, 0.22) : "transparent"
                             Rectangle {
                                 visible: row.chosen
                                 width: 3; radius: 2
@@ -1394,12 +1400,12 @@ ShellRoot {
                                 glyph: 8
                                 size: 16
                                 scriptInk: row.chosen ? root.glass : root.furBlue
-                                ink: row.chosen ? root.furTan : "#c8d3e6"
+                                ink: row.chosen ? root.furTan : root.textColour
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: row.modelData.genericName || ""
-                                color: Qt.rgba(0.78, 0.83, 0.9, 0.45)
+                                color: root.a(root.textColour, 0.45)
                                 font.pixelSize: 12
                             }
                         }
@@ -1416,7 +1422,7 @@ ShellRoot {
                 Text {
                     visible: launcher.matches.length === 0
                     text: "< Nothing aboard by that name. Try: escafil seek " + launcher.query.trim() + " >"
-                    color: Qt.rgba(0.85, 0.76, 0.6, 0.6)
+                    color: root.a(root.furTan, 0.6)
                     font.pixelSize: 13
                 }
             }
@@ -1502,7 +1508,7 @@ ShellRoot {
                             anchors.bottom: parent.bottom
                             radius: 2
                             color: index < Math.round(level.percent / 5)
-                                ? (level.muted ? Qt.rgba(0.72, 0.26, 0.31, 0.5) : root.glass)
+                                ? (level.muted ? root.a(root.treeRed, 0.5) : root.glass)
                                 : root.lineColour
                         }
                     }
