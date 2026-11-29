@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # 0space-install: put a Dome ship on this machine.
 #
-# Runs by itself on the installer's first console. Every answer is a choice
+# The text installer, for when the installer window can't start: on the
+# stick, press Ctrl+Alt+F2 and run 0space-install. Every answer is a choice
 # or a yes/no; the only things typed are the ship's name, your name and your
-# password. The ship's packages are already on the stick; only the few parts
-# made for this machine's hardware are downloaded.
+# password. The installing itself is 0space-install-core's.
 
 set -euo pipefail
 
-SOURCE=/etc/0space-flake
 # The console carries the Andalite palette, so these are its 16 colours:
 # 0 night, 1 red, 3 fur tan, 4 fur blue, 6 dome glass, 7 text, 8 dim.
 export GUM_CONFIRM_PROMPT_FOREGROUND=3
@@ -64,107 +63,17 @@ while true; do
     say "Those did not match. Again."
 done
 
-# --- partitions ------------------------------------------------------------------
-say "Preparing $disk."
-# Unmount anything on the disk, and erase every old filesystem signature
-# (partitions first, then the disk), so nothing left from a previous system
-# can be mistaken for the new filesystems.
-for p in $(lsblk -lnpo NAME "$disk" | tail -n +2); do
-    swapoff "$p" 2>/dev/null || true
-    umount -q "$p" 2>/dev/null || true
-    wipefs -af "$p" >/dev/null 2>&1 || true
-done
-wipefs -af "$disk" >/dev/null
-parted -s "$disk" -- mklabel gpt \
-    mkpart ESP fat32 1MiB 1GiB set 1 esp on \
-    mkpart 0space ext4 1GiB 100%
-partprobe "$disk" 2>/dev/null || true
-udevadm settle
-
-# Partition names: nvme0n1 -> nvme0n1p1, sda -> sda1.
-case "$disk" in
-    *[0-9]) efi="${disk}p1" root="${disk}p2" ;;
-    *)      efi="${disk}1"  root="${disk}2" ;;
-esac
-for p in "$efi" "$root"; do
-    for _ in $(seq 1 20); do [ -b "$p" ] && break; sleep 0.5; done
-    [ -b "$p" ] || fail "The new partition $p did not appear."
-    wipefs -af "$p" >/dev/null
-done
-
-mkfs.fat -F 32 -n 0SPACE-EFI "$efi" >/dev/null
-mkfs.ext4 -qF -E nodiscard -L 0space "$root"
-sync
-udevadm settle
-# Check the disk really holds what was just written before going on.
-[ "$(blkid -p -s TYPE -o value "$root")" = ext4 ] \
-    || fail "$root should now be ext4 but reads as '$(blkid -p -s TYPE -o value "$root")'. Nothing has been installed. Photograph this and the output of: lsblk -f"
-[ "$(blkid -p -s TYPE -o value "$efi")" = vfat ] \
-    || fail "$efi should now be FAT but isn't. Nothing has been installed."
-mount -t ext4 "$root" /mnt
-mkdir -p /mnt/boot
-mount -t vfat -o umask=0077 "$efi" /mnt/boot
-
-# --- which machine is this? ----------------------------------------------------------
-# Framework laptops get their nixos-hardware module, chosen by processor
-# (more dependable than the exact model string in the firmware).
-hardware_module() {
-    local vendor product cpu
-    vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)
-    product=$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)
-    cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)
-    [[ $vendor == Framework* ]] || return 0
-    case "$product|$cpu" in
-        *16*"|"*"Ryzen AI"*)               echo framework-16-amd-ai-300-series ;;
-        *16*"|"*Ryzen*)                    echo framework-16-7040-amd ;;
-        *Desktop*)                         echo framework-desktop-amd-ai-max-300-series ;;
-        *"|"*"Ultra "[0-9]" 3"[0-9][0-9]*) echo framework-intel-core-ultra-series3 ;;
-        *"|"*"Ultra "[0-9]" 1"[0-9][0-9]*) echo framework-intel-core-ultra-series1 ;;
-        *"|"*"Ryzen AI"*)                  echo framework-amd-ai-300-series ;;
-        *"|"*Ryzen*)                       echo framework-13-7040-amd ;;
-        *12*"|"*"13th Gen"*)               echo framework-12-13th-gen-intel ;;
-        *"|"*"13th Gen"*)                  echo framework-13th-gen-intel ;;
-        *"|"*"12th Gen"*)                  echo framework-12th-gen-intel ;;
-        *"|"*"11th Gen"*)                  echo framework-11th-gen-intel ;;
-    esac
-}
-machine=$(hardware_module)
-if [ -n "$machine" ]; then
-    say "This is a $(cat /sys/class/dmi/id/product_name 2>/dev/null || echo Framework). Its hardware module ($machine) goes in."
-    machine_import="    inputs.nixos-hardware.nixosModules.$machine"
-else
-    machine_import=""
-fi
-
-# --- the ship's design -------------------------------------------------------------
-say "Writing the ship's design."
-mkdir -p /mnt/etc/0space
-cp -r "$SOURCE"/. /mnt/etc/0space/
-chmod -R u+w /mnt/etc/0space
-hostdir="/mnt/etc/0space/hosts/$host"
-rm -rf "$hostdir"
-mkdir -p "$hostdir"
-nixos-generate-config --root /mnt --show-hardware-config > "$hostdir/hardware.nix" 2>/dev/null
-printf "# Forms acquired with escafil acquire. One nixpkgs attribute per line.\n[\n]\n" > "$hostdir/forms.nix"
-cat > "$hostdir/default.nix" <<EOF
-# The Dome ship "$host". Change it, then: escafil morph
-{ inputs, ... }:
-{
-  imports = [
-    ./hardware.nix
-$machine_import
-  ];
-  zerospace.user = "$user";
-  zerospace.forms = import ./forms.nix;
-  system.stateVersion = "26.05";
-}
-EOF
-
 # --- install ---------------------------------------------------------------------------
-say "Assembling the Dome. This takes a few minutes."
-nixos-install --flake "/mnt/etc/0space#$host" --no-root-passwd --no-channel-copy \
-  --option extra-substituters "https://github.com/factionparadox/0SpaceLinux/releases/download/cache?trusted=1&priority=45"
-printf '%s:%s\n' "$user" "$pass1" | nixos-enter --root /mnt -c chpasswd
+# 0space-install-core does the work; this shows its progress.
+while IFS= read -r line; do
+    case "$line" in
+        "STEP "*) read -r _ _ _ what <<<"$line"; say "$what." ;;
+        "LOG "*)  printf '  %s\n' "${line#LOG }" | cut -c1-"$(tput cols 2>/dev/null || echo 100)" ;;
+        "FAIL "*) fail "${line#FAIL }" ;;
+        DONE)     done=1 ;;
+    esac
+done < <(ZS_DISK="$disk" ZS_HOST="$host" ZS_USER="$user" 0space-install-core <<<"$pass1")
+[ "${done:-}" = 1 ] || fail "The installation stopped before it finished."
 
 gum style "${STYLE[@]}" --foreground 3 \
     "< The Dome ship $host is ready. >" "" \

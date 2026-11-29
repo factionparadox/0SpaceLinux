@@ -5,6 +5,7 @@
 #           colours
 #   shell   shell/, plus Colours.qml: the palette as a Quickshell singleton
 #           (not "Palette": QtQuick has a type of that name, which would win)
+#   installerUi  installer/ui, the installer window, with the same Colours.qml
 #
 # (Outside modules/ so import-tree doesn't load it as a module.)
 pkgs:
@@ -42,6 +43,14 @@ in
   shell = pkgs.runCommand "0space-shell" { } ''
     mkdir -p $out
     cp -r ${../shell}/. $out/
+    chmod -R u+w $out
+    cp ${paletteQml} $out/Colours.qml
+  '';
+
+  # The installer window (installer/ui), with the same Colours.qml.
+  installerUi = pkgs.runCommand "0space-installer-ui" { } ''
+    mkdir -p $out
+    cp -r ${../installer/ui}/. $out/
     chmod -R u+w $out
     cp ${paletteQml} $out/Colours.qml
   '';
