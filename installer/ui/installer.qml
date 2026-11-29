@@ -171,7 +171,11 @@ ShellRoot {
     // ------------------------------------------------------------ installing
     Process {
         id: core
-        command: ["0space-install-core"]
+        // As root, through sudo (the window itself isn't root: Wayfire won't
+        // run as root). The answers go in the environment, the password on
+        // standard input.
+        command: ["sudo", "-n", "--preserve-env=ZS_DISK,ZS_HOST,ZS_USER",
+                  Quickshell.env("ZEROSPACE_INSTALL_CORE") || "0space-install-core"]
         stdinEnabled: true
         onStarted: { write(root.password + "\n"); }
         stdout: SplitParser {

@@ -188,6 +188,8 @@ automatically by import-tree. Each feature is one file:
 | `modules/flake/checks.nix` | The Dome tested in a VM |
 | `modules/flake/hosts.nix` | Every folder in `hosts/` becomes a machine |
 | `modules/flake/installer.nix` | The installer ISO |
+| `lib/installer-session.nix`, `installer/ui/` | The installer window, its session and the stick's boot menu (`lib/grub-theme.nix`) |
+| `installer/0space-install-core` | The installing itself, shared by the window and the text installer |
 
 Each machine has a folder in `hosts/`: its hardware, its user, its forms
 list and, optionally, `home.nix` with the aristh's own Home Manager
@@ -295,15 +297,20 @@ it, choose **DD image mode**. balenaEtcher works too, with no choices to make.
 **3. Turn off Secure Boot.** The boot menu (Limine) isn't signed. On a
 Framework, press **F2** at power-on, then *Security* → *Secure Boot* → off.
 
-**4. Boot the stick.** Press **F12** at power-on and pick the USB stick. The
-installer starts by itself:
+**4. Boot the stick.** Press **F12** at power-on and pick the USB stick.
+Past the ship's boot menu, the installer window opens over the Dome:
 
-1. Connect to Wi-Fi when asked. The Dome needs a short connection to fetch
-   the parts made for your machine.
-2. Choose the disk. **Everything on it is erased**: no dual boot.
-3. Name the ship, then give your login name and password.
-4. Wait while the Dome is assembled (a few minutes), then restart and take
-   the stick out.
+1. **Connection**: plug in a cable or pick a Wi-Fi network. The Dome needs
+   a short connection to fetch the parts made for your machine.
+2. **Disk**: choose where the ship goes. **Everything on it is erased**: no
+   dual boot.
+3. **Aristh**: your login name and password, and the ship's name.
+4. **Confirm**: press *Erase and install* twice. Then wait while the Dome
+   is assembled (about ten minutes), restart, and take the stick out.
+
+Enter goes on and Escape goes back throughout. If the window ever can't
+help, the text installer is on the second console: Ctrl+Alt+F2, then
+`0space-install`. Both do the same installing (`installer/0space-install-core`).
 
 Framework laptops get their hardware module automatically. After that,
 everything is `escafil`: `escafil scan` to look round, `escafil jump` to

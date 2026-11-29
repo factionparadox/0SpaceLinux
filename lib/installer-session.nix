@@ -38,6 +38,7 @@ let
   session = pkgs.writeShellScript "0space-installer-session" ''
     export XDG_CURRENT_DESKTOP=0space XCURSOR_THEME=Bibata-Modern-Ice XCURSOR_SIZE=24
     export ZEROSPACE_DOME=/etc/0space-installer/dome.png
+    export ZEROSPACE_INSTALL_CORE=${core}/bin/0space-install-core
     # Draw in software where there's no GPU driver (a VM, or nomodeset).
     # wlroots still uses the GPU wherever there is one.
     export WLR_RENDERER_ALLOW_SOFTWARE=1
@@ -51,12 +52,22 @@ in
   # Not networking.wireless: NetworkManager switches it on itself to run
   # wpa_supplicant, which it needs to drive the Wi-Fi card.
 
+  # Wayfire won't run as root, so the window runs as "installer", who may
+  # run the installing itself (0space-install-core) as root through sudo,
+  # without a password. That's all this user is for.
+  users.users.installer = {
+    isNormalUser = true;
+    extraGroups = [ "networkmanager" "video" "input" ];
+  };
+  security.sudo.extraRules = [{
+    users = [ "installer" ];
+    commands = [{ command = "${core}/bin/0space-install-core"; options = [ "NOPASSWD" "SETENV" ]; }];
+  }];
   services.greetd = {
     enable = true;
     settings = {
-      # Root, because installing partitions disks. It's the stick's only use.
-      initial_session = { user = "root"; command = "${session}"; };
-      default_session = { user = "root"; command = "${session}"; };
+      initial_session = { user = "installer"; command = "${session}"; };
+      default_session = { user = "installer"; command = "${session}"; };
     };
   };
 
