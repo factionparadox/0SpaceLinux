@@ -5,7 +5,7 @@
   flake.modules.nixos.dome = { config, lib, pkgs, ... }:
     let
       # The art (the Dome rendered in the palette's colours) and the shell
-      # (with its generated Palette.qml), made at build time: lib/art.nix.
+      # (with its generated Colours.qml), made at build time: lib/art.nix.
       made = import ../../lib/art.nix pkgs;
       art = made.art;
       shell = made.shell;

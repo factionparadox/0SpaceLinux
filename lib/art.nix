@@ -3,7 +3,8 @@
 #   art     art/, plus the Dome (dome.png) rendered by tools/render-dome.py,
 #           its frosted copy and the shell's glow, all in the palette's
 #           colours
-#   shell   shell/, plus Palette.qml: the palette as a Quickshell singleton
+#   shell   shell/, plus Colours.qml: the palette as a Quickshell singleton
+#           (not "Palette": QtQuick has a type of that name, which would win)
 #
 # (Outside modules/ so import-tree doesn't load it as a module.)
 pkgs:
@@ -16,7 +17,7 @@ let
 
   # QML can't name a property "void".
   qmlName = n: if n == "void" then "night" else n;
-  paletteQml = pkgs.writeText "Palette.qml" ''
+  paletteQml = pkgs.writeText "Colours.qml" ''
     // Generated from lib/palette.nix when the ship is built. Edit that file.
     pragma Singleton
     import QtQuick
@@ -42,7 +43,7 @@ in
     mkdir -p $out
     cp -r ${../shell}/. $out/
     chmod -R u+w $out
-    cp ${paletteQml} $out/Palette.qml
+    cp ${paletteQml} $out/Colours.qml
   '';
 
   inherit paletteJson;

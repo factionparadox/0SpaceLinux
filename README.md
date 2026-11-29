@@ -211,7 +211,7 @@ directly. Both PID 1s are liberated.
 One Andalite palette (night navy, fur blue and tan, dome glass, the pink of
 home's trees) runs through everything you see. It's set in one place,
 `lib/palette.nix`: the GTK theme, Mirrorwave, the boot menu, the shell (as
-a generated `Palette.qml`) and the Dome itself (rendered at build time) all
+a generated `Colours.qml`) and the Dome itself (rendered at build time) all
 take their colours from it, so changing a colour there changes it everywhere.
 
 | Where | What |

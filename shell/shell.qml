@@ -19,20 +19,20 @@ import Quickshell.Services.Pipewire
 ShellRoot {
     id: root
 
-    // Andalite palette, from lib/palette.nix (Palette.qml is generated from
+    // Andalite palette, from lib/palette.nix (Colours.qml is generated from
     // it when the ship is built).
-    readonly property color skyHigh: Palette.skyHigh
-    readonly property color skyLow: Palette.skyLow
-    readonly property color horizon: Palette.horizon
-    readonly property color grassDark: Palette.grassDark
-    readonly property color grassLight: Palette.grassLight
-    readonly property color furBlue: Palette.fur
-    readonly property color furTan: Palette.tan
-    readonly property color treePink: Palette.pink
-    readonly property color treeRed: Palette.red
-    readonly property color treeBlue: Palette.treeBlue
-    readonly property color glass: Palette.glass
-    readonly property color textColour: Palette.text
+    readonly property color skyHigh: Colours.skyHigh
+    readonly property color skyLow: Colours.skyLow
+    readonly property color horizon: Colours.horizon
+    readonly property color grassDark: Colours.grassDark
+    readonly property color grassLight: Colours.grassLight
+    readonly property color furBlue: Colours.fur
+    readonly property color furTan: Colours.tan
+    readonly property color treePink: Colours.pink
+    readonly property color treeRed: Colours.red
+    readonly property color treeBlue: Colours.treeBlue
+    readonly property color glass: Colours.glass
+    readonly property color textColour: Colours.text
     // A palette colour at some opacity, as a colour or as a CSS string for
     // Canvas gradients.
     function a(c, alpha) { return Qt.rgba(c.r, c.g, c.b, alpha) }
@@ -40,8 +40,8 @@ ShellRoot {
     readonly property string userArt: Quickshell.env("HOME") + "/.local/share/0space/art/dome.png"
     readonly property string systemArt: Quickshell.env("ZEROSPACE_DOME") || "/usr/share/0space/art/dome.png"
 
-    readonly property color hull: Palette.hull
-    readonly property color lineColour: Palette.line
+    readonly property color hull: Colours.hull
+    readonly property color lineColour: Colours.line
 
     // ------------------------------------------------------------ the script
     // The Andalite script is a real font (art/0space-script.ttf, built by

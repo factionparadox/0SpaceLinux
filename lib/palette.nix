@@ -1,5 +1,5 @@
 # The Andalite palette: the one place the ship's colours are set. The GTK
-# theme, Mirrorwave, the boot menu, the shell (as a generated Palette.qml)
+# theme, Mirrorwave, the boot menu, the shell (as a generated Colours.qml)
 # and the Dome itself (rendered at build time) all take their colours from
 # here. Change one and the whole ship follows.
 # (Outside modules/ so import-tree doesn't load it as a module.)
