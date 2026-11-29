@@ -371,16 +371,15 @@ Tested, on nixos-unstable (systemd 262, Wayfire 0.10.1, Quickshell 0.3.2):
   ring floor, names in the script and thought-speak. See `docs/ring-headless-test.png`.
 - A machine set up the way the installer writes it builds with only small
   local steps, reusing the liberated systemd, and acquired forms install.
-- The ISO builds and boots into the installer, which reaches its network
-  step. A full install hasn't been run end to end: this test machine's
-  network can't be used from inside a VM, so the first full install will be
-  on real hardware.
+- The ISO, installed end to end in a VM on every ISO build
+  (`tools/test-iso`): its boot menu, the installer window driven by key
+  presses (a real connection check, the disk, the aristh, the double
+  confirm), a real install onto a blank disk, then a restart into the
+  installed ship's desktop. Screenshots of each step are kept with the run.
 - escafil and the installer pass shellcheck at its strictest level.
 
 Not yet tested:
 
-- A complete install, start to finish. The test VM couldn't reach the cache
-  through the sandbox's network.
 - Real hardware: the Framework's Wi-Fi, graphics, suspend and the idle lock.
 - The corners: shown on an empty workstation, tucked away when a window
   opens, the top left peeking on a workstation change, switching
@@ -393,9 +392,8 @@ Not yet tested:
 - The keybindings (they need real input), including floating and Super+drag,
   the media keys and Mirrorwave's English/Andalite switch. The launcher and
   the level gauge were opened from the command line in the test session.
-- The boot menu, boot splash, login screen and GTK/Qt apps haven't been seen
-  running yet; they build, but the test VM boots the installer, not an
-  installed system.
+- The installed ship's boot menu and splash, and GTK/Qt apps, haven't been
+  looked at closely yet (the install test checks it boots to the desktop).
 - Two other copies of stock systemd's code remain in the system's store:
   plain `systemd` and `systemd-minimal`, which a few packages depend on. They
   don't run the system or its logins. Swapping them too would mean two more
