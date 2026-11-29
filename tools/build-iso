@@ -23,7 +23,10 @@ fi
 # /nix/store. If it doesn't work, use the store directly instead: make /nix
 # ours (asks for your password once) and build without build users.
 nixopts=(--extra-experimental-features 'nix-command flakes'
-         --option max-jobs auto --option cores 0)
+         --option max-jobs auto --option cores 0
+         # The ship's own cache: the liberated systemd and the rest of what
+         # 0-Space compiles itself, prebuilt on GitHub.
+         --option extra-substituters "https://github.com/factionparadox/0SpaceLinux/releases/download/cache?trusted=1&priority=45")
 if ! nix "${nixopts[@]}" store info >/dev/null 2>&1; then
     echo "< Setting Nix up to work without its daemon (once). >"
     if [ ! -w /nix ] || { [ -e /nix/store ] && [ ! -w /nix/store ]; }; then
@@ -39,7 +42,7 @@ if ! nix "${nixopts[@]}" store info >/dev/null 2>&1; then
     fi
 fi
 
-echo "< Building the ISO. The first build compiles the liberated systemd; later ones reuse it. >"
+echo "< Building the ISO. Most of it downloads; this takes a while the first time. >"
 nix "${nixopts[@]}" build .#iso
 
 iso=$(find -L result/iso -name '*.iso' | head -n 1)
