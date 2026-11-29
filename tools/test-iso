@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Boot the installer stick in a VM and install 0-Space with it, the way a
 # person would: the boot menu, then the installer window, driven by key
-# presses, onto a blank 40 GB disk. Screenshots of each step land in
-# iso-test/. Needs KVM; used by the ISO workflow.
+# presses, onto a blank 40 GB disk, then restart into what it installed.
+# Screenshots of each step land in iso-test/. Needs KVM; used by the ISO
+# workflow.
 #
 #   tools/test-iso path/to/0space-linux.iso
 set -euo pipefail
@@ -21,14 +22,16 @@ qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -m 6144 -smp 4 \
   -drive if=pflash,format=raw,readonly=on,file="$ovmf/FV/OVMF_CODE.fd" \
   -drive if=pflash,format=raw,file=vars.fd \
   -drive file=disk.qcow2,if=virtio,format=qcow2 \
-  -cdrom "$iso" -boot d \
+  -cdrom "$iso" -boot order=c,once=d \
   -device virtio-vga -display none -nic user,model=virtio-net-pci \
   -monitor unix:monitor.sock,server,nowait -daemonize -pidfile qemu.pid
 
 mon() { echo "$1" | socat - UNIX-CONNECT:monitor.sock >/dev/null; }
+# QEMU runs from / once daemonised, so its screenshots need full paths.
 shot() {
-    mon "screendump $1.ppm"; sleep 1
-    magick "$1.ppm" "$1.png" && rm "$1.ppm"
+    mon "screendump $PWD/$1.ppm"; sleep 1
+    magick "$PWD/$1.ppm" "$PWD/$1.png" || { echo "no screenshot for $1: is the VM still running?"; exit 1; }
+    rm "$PWD/$1.ppm"
     echo "  screenshot $1"
 }
 key() { mon "sendkey $1"; sleep "${2:-1}"; }
@@ -46,9 +49,15 @@ key ret 3;  type aristh; key tab; key tab; type dome1234; key tab; type dome1234
 key ret 2;  shot 07-confirm
 key ret 2;  shot 08-confirm-armed
 key ret 5;  shot 09-installing
-for i in $(seq 1 30); do
+for i in $(seq 1 25); do
     sleep 60
     shot "$(printf '10-installing-%02d' "$i")"
 done
+# Restart from the Ready page: the stick was for the first boot only, so
+# this boots the installed disk.
+echo "< Restarting into the installed ship >"
+key ret 1
+sleep 120; shot 11-installed-boot
+sleep 60;  shot 12-installed
 kill "$(cat qemu.pid)" 2>/dev/null || true
 echo "< Done: screenshots in $out >"
